@@ -4,6 +4,14 @@
 
 Avisa de los cambios en las normas que elijas. Sin instalación, sin cuenta y sin enviar datos de tu organización.
 
+> 🎄 **¡Felices fiestas!**
+>
+> Este es mi regalo para quienes pasáis el año entre auditorías, parches y correos que empiezan por «es urgente».
+> Que en 2027 los únicos cambios sin leer sean los de LexMon, que las copias de seguridad se restauren a la primera
+> y que nadie despliegue en viernes.
+>
+> Un abrazo, y gracias por estar ahí.
+
 ## Uso
 
 1. Extrae todo el ZIP y abre `Iniciar.cmd`. Necesita Python 3.10 o posterior, sin paquetes adicionales.
