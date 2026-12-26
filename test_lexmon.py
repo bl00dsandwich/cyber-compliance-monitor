@@ -105,6 +105,17 @@ class Catalogo(unittest.TestCase):
             self.assertTrue(f.ID_MARCO.fullmatch(x[0]), x[0])
 
 
+    def test_indice_de_equivalencias(self):
+        """Cada tabla une dos marcos distintos que están en la biblioteca."""
+        interfaz = lexmon.ROOT / "interfaz"
+        indice = set(re.findall(r'^\["([^"]+)"', (interfaz / "biblioteca.js").read_text("utf-8"), re.M))
+        filas = [json.loads(x.rstrip(",")) for x in (interfaz / "equivalencias.js").read_text("utf-8").splitlines() if x.startswith('["')]
+        self.assertGreater(len(filas), 70)
+        self.assertEqual(len({x[0] for x in filas}), len(filas))
+        for archivo, a, b, origen in filas:
+            self.assertTrue(f.ID_MARCO.fullmatch(archivo) and a != b and origen, archivo)
+            self.assertLessEqual({a, b}, indice)
+
     def test_marcos_relacionados(self):
         """Las normas que ofrecen controles de la biblioteca apuntan a marcos que existen."""
         interfaz = lexmon.ROOT / "interfaz"
@@ -313,6 +324,38 @@ class Vigilancia(unittest.TestCase):
         self.assertEqual((self.m.marcos(), self.m.estado()["cambios"]), ({}, []))
         self.m.guardar_marco("mi marco", d["huella"], self.marco("A", "B"))
         self.assertEqual(self.requisito(id_, "c0")["nota"], "Acta")
+
+    def test_similares(self):
+        """Se ven desde los dos marcos, con la relación girada, y desaparecen si cambia o se quita uno."""
+        for nombre in ("uno", "dos", "tres"):
+            self.m.guardar_marco(nombre, Fuente.sha(nombre.encode()), self.marco("A", "B"))
+        self.assertEqual(self.m.similares("M-uno", "c0"), dict(tablas=[], marcos=[]))
+        self.m.guardar_equivalencias("t12", "uno", "dos", [["c0", "c0", "~"], ["c0", "c1", "<"], ["c1", "no existe", "="]])
+        self.m.guardar_equivalencias("t23", "dos", "tres", [["c1", "c1", "="]])
+        self.evaluar("M-dos", "c1", "L")
+        s = self.m.similares("M-uno", "c0")
+        self.assertEqual((s["tablas"], [x["norma"] for x in s["marcos"]]), (["t12"], ["M-dos"]))  # Sin encadenar con «tres».
+        self.assertEqual([(r["req"], r["relacion"], r["valor"]) for r in s["marcos"][0]["lista"]], [("c1", "<", "L"), ("c0", "~", "")])
+        s = self.m.similares("M-dos", "c1")
+        self.assertEqual({x["norma"]: [(r["req"], r["relacion"]) for r in x["lista"]] for x in s["marcos"]}, {"M-uno": [("c0", ">")], "M-tres": [("c1", "=")]})
+        self.assertEqual(self.m.similares("M-uno", "c1")["marcos"], [])
+        self.m.guardar_marco("uno", Fuente.sha(b"uno"), self.marco("A", "B"))
+        self.assertEqual(self.m.similares("M-uno", "c0")["tablas"], ["t12"])
+        self.m.guardar_marco("uno", Fuente.sha(b"otra"), self.marco("A", "B"))
+        self.assertEqual(self.m.similares("M-uno", "c0")["tablas"], [])
+        self.m.quitar_marco("M-tres")
+        self.assertEqual(self.m.similares("M-dos", "c1"), dict(tablas=[], marcos=[]))
+
+    def test_equivalencias_no_validas(self):
+        for nombre in ("uno", "dos"):
+            self.m.guardar_marco(nombre, Fuente.sha(b"x"), self.marco("A"))
+        bien = [["c0", "c0", "="]]
+        for archivo, a, b, pares in (("../x", "uno", "dos", bien), ("t", "uno", "uno", bien), ("t", "uno", "falta", bien), ("t", "uno", "dos", []),
+                                     ("t", "uno", "dos", [["c0", "c0", "?"]]), ("t", "uno", "dos", [["c0", "", "="]]), ("t", "uno", "dos", ["c0="])):
+            with self.assertRaises(ValueError):
+                self.m.guardar_equivalencias(archivo, a, b, pares)
+        with self.assertRaises(ValueError):
+            self.m.similares("ENS", "a1")
 
     def test_marco_no_valido(self):
         sha = Fuente.sha(b"uno")

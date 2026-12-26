@@ -19,6 +19,7 @@ MAX_BLOQUES = 100
 VALORES = ("", "NA", "N", "P", "L", "F")  # Sin evaluar, no aplica y grados de implantación.
 DIAS_INICIALES, DIAS_MAXIMOS = 3, 30
 NOTICIAS_PREVIAS = 10
+INVERSA = {"=": "=", "<": ">", ">": "<", "~": "~"}  # Equivale, incluido en, abarca a y coincide en parte.
 
 
 def sello():
@@ -90,6 +91,7 @@ class Motor:
                        " texto TEXT NOT NULL, valor TEXT NOT NULL, nota TEXT NOT NULL, fecha TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS marcos(archivo TEXT PRIMARY KEY, huella TEXT NOT NULL, fecha TEXT NOT NULL,"
                        " ficha TEXT NOT NULL, lista TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS equivalencias(archivo TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, fecha TEXT NOT NULL, pares TEXT NOT NULL)")
         self._contar_pendientes()
 
     @contextmanager
@@ -173,6 +175,8 @@ class Motor:
             raise ValueError("Marco no válido: hay requisitos vacíos o repetidos.")
         id_ = "M-" + archivo
         with self.db() as db:
+            # Con otra versión del marco, sus tablas pueden haber cambiado: se vuelven a pedir.
+            db.execute("DELETE FROM equivalencias WHERE (a=? OR b=?) AND NOT EXISTS (SELECT 1 FROM marcos WHERE archivo=? AND huella=?)", (archivo, archivo, archivo, sha))
             db.execute("INSERT OR REPLACE INTO marcos(archivo,huella,fecha,ficha,lista) VALUES(?,?,?,?,?)", (archivo, sha, sello(), dump(ficha), dump(lista)))
             db.execute("INSERT INTO normas(id,vigilar) VALUES(?,1) ON CONFLICT(id) DO NOTHING", (id_,))
             self._guardar_estado(db, {"marco:" + id_: sha, "norma:" + id_: dict(comprobada=sello(), errores=[])})
@@ -184,9 +188,46 @@ class Motor:
             raise ValueError("Marco desconocido.")
         with self.db() as db:
             db.execute("DELETE FROM marcos WHERE archivo=?", (id_[2:],))
+            db.execute("DELETE FROM equivalencias WHERE a=? OR b=?", (id_[2:], id_[2:]))
             db.execute("DELETE FROM normas WHERE id=?", (id_,))
             db.execute("DELETE FROM cambios WHERE norma=?", (id_,))
             db.executemany("DELETE FROM estado WHERE clave=?", [(k + id_,) for k in ("marco:", "norma:", "revisar:", "evaluados:")])
+
+    def guardar_equivalencias(self, archivo, a, b, pares):
+        """Guarda una tabla ya interpretada: [requisito de a, requisito de b, relación vista desde a]."""
+        propios = {x["archivo"] for x in self.marcos().values()}
+        if not f.ID_MARCO.fullmatch(archivo) or a == b or not {a, b} <= propios or not isinstance(pares, list) or not 0 < len(pares) <= 50000:
+            raise ValueError("Tabla de equivalencias no válida.")
+        if not all(isinstance(p, list) and len(p) == 3 and all(isinstance(v, str) and v for v in p) and p[2] in INVERSA for p in pares):
+            raise ValueError("Tabla de equivalencias no válida.")
+        with self.db() as db:
+            db.execute("INSERT OR REPLACE INTO equivalencias VALUES(?,?,?,?,?)", (archivo, a, b, sello(), dump(pares)))
+
+    def similares(self, id_, req):
+        """Requisitos de otros marcos descargados que una tabla publicada relaciona con este. No encadena tablas."""
+        marcos = self.marcos()
+        if id_ not in marcos:
+            raise ValueError("Marco desconocido.")
+        with self.db() as db:
+            tablas = db.execute("SELECT archivo,a,b,pares FROM equivalencias WHERE a=? OR b=? ORDER BY archivo", (id_[2:], id_[2:])).fetchall()
+        halladas = {}
+        for _, a, b, pares in tablas:
+            directa = a == id_[2:]
+            otro = "M-" + (b if directa else a)
+            if otro not in marcos:
+                continue
+            for x, y, relacion in json.loads(pares):
+                if (x if directa else y) == req:
+                    suyo, relacion = (y, relacion) if directa else (x, INVERSA[relacion])
+                    grupo = halladas.setdefault(otro, {})
+                    grupo[suyo] = relacion if grupo.get(suyo, relacion) == relacion else "~"
+        salida = []
+        for otro, grupo in halladas.items():
+            lista = [dict({k: r[k] for k in ("req", "titulo", "valor", "revisar")}, relacion=grupo[r["req"]])
+                     for r in self.requisitos(otro)["lista"] if r["req"] in grupo and r["localizado"]]
+            if lista:
+                salida.append(dict(norma=otro, nombre=marcos[otro]["nombre"], lista=sorted(lista, key=lambda r: "=<>~".index(r["relacion"]))))
+        return dict(tablas=[t[0] for t in tablas], marcos=sorted(salida, key=lambda x: x["nombre"]))
 
     def marcar_leidos(self, ids, leido):
         with self.db() as db:

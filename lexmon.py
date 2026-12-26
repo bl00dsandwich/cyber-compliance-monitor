@@ -20,6 +20,7 @@ from motor import Motor
 ROOT = Path(__file__).resolve().parent
 ARCHIVOS = {"/": ("index.html", "text/html"), "/filtro.js": ("filtro.js", "text/javascript"),
             "/biblioteca.js": ("biblioteca.js", "text/javascript"), "/marcos.js": ("marcos.js", "text/javascript"),
+            "/equivalencias.js": ("equivalencias.js", "text/javascript"),
             "/app.js": ("app.js", "text/javascript"), "/ui.css": ("ui.css", "text/css"),
             "/marca.svg": ("marca.svg", "image/svg+xml")}
 MAX_CUERPO, MAX_MARCO = 256 * 1024, 16 * 1024 * 1024
@@ -44,6 +45,8 @@ def atender(motor, accion, x):
         return motor.requisitos(x["id"])
     if accion == "preferencias":
         return motor.preferencias(x.get("valor"))
+    if accion == "similares":
+        return motor.similares(x["id"], x["req"])
     if accion == "descargar-marco":
         return motor.descargar_marco(x["archivo"])
     if accion == "evaluar":
@@ -58,6 +61,8 @@ def atender(motor, accion, x):
         motor.elegir_paises(x["paises"])
     elif accion == "guardar-marco":
         motor.guardar_marco(x["archivo"], x["huella"], x["marco"])
+    elif accion == "guardar-equivalencias":
+        motor.guardar_equivalencias(x["archivo"], x["a"], x["b"], x["pares"])
     elif accion == "descargar-requisitos":
         motor.descargar_requisitos(x["id"])
     elif accion == "quitar-marco":
@@ -102,7 +107,7 @@ class Controlador(BaseHTTPRequestHandler):
     def do_POST(self):
         largo = self.headers.get("Content-Length", "")
         n = int(largo) if largo.isdecimal() else 0
-        cuerpo = self.rfile.read(n) if 0 < n <= (MAX_MARCO if self.path == "/api/guardar-marco" else MAX_CUERPO) else b""
+        cuerpo = self.rfile.read(n) if 0 < n <= (MAX_MARCO if self.path in ("/api/guardar-marco", "/api/guardar-equivalencias") else MAX_CUERPO) else b""
         if (not self.permitido() or self.headers.get("Origin") != "http://" + self.server.local
                 or not secrets.compare_digest(self.headers.get("X-LexMon", "").encode(), self.server.token.encode())
                 or not self.path.startswith("/api/") or self.headers.get_content_type() != "application/json"):

@@ -279,23 +279,67 @@ async function traerMarco(archivo) {
 // La cola es la lista visible al abrir: así «Siguiente» no salta aunque el filtro deje de mostrar lo ya evaluado.
 let reqAbierto = null, cola = [];
 const vecino = paso => { for (let i = cola.indexOf(reqAbierto.req) + paso; cola[i]; i += paso) if (R.lista.some(r => r.req === cola[i])) return cola[i]; return null; };
-const evaluarRequisito = (r, valor, nota) => api("evaluar", {id: R.norma, req: r.req, valor, nota, huella: r.huella});
+const evaluarRequisito = (id, r, valor, nota) => api("evaluar", {id, req: r.req, valor, nota, huella: r.huella});
 async function recargarRequisitos() { const alto = $("#abajo").scrollTop; await cargarRequisitos(); $("#abajo").scrollTop = alto; await refrescar(); }
-function verRequisito(req, seguir) {
-  const r = reqAbierto = R.lista.find(x => x.req === req);
+const RELACION = {"=": "Equivalente", "<": "Este está incluido en el otro", ">": "Este abarca el otro", "~": "Coincide en parte"};
+const nombreMarco = a => norma("M-" + a)?.nombre || BIBLIOTECA.find(b => b[0] === a)[1];
+// Otros marcos con tabla publicada: {marco: [tablas]}.
+const tablasDe = a => { const m = new Map(); for (const e of EQUIVALENCIAS) if (e[1] === a || e[2] === a) { const o = e[1] === a ? e[2] : e[1]; m.set(o, [...(m.get(o) || []), e]); } return m; };
+let bajandoTablas = false;
+async function cargarSimilares() {
+  const n = norma(R.norma), r = reqAbierto, sigue = () => $("#similares") && reqAbierto === r;
+  if (!n.marco) { $("#similares").innerHTML = "<p>Solo se muestran entre marcos de la biblioteca. Esta norma no tiene equivalencias publicadas.</p>"; return; }
+  const todas = tablasDe(n.marco.archivo);
+  if (!todas.size) { $("#similares").innerHTML = "<p>CISO Assistant no publica equivalencias para este marco.</p>"; return; }
+  const d = await api("similares", {id: n.id, req: r.req}); if (!sigue()) return;
+  const mios = [...todas.keys()].filter(a => norma("M-" + a)), resto = [...todas.keys()].filter(a => !norma("M-" + a)), faltan = mios.filter(a => todas.get(a).some(e => !d.tablas.includes(e[0])));
+  const total = d.marcos.reduce((t, m) => t + m.lista.length, 0);
+  $("#similares").innerHTML = d.marcos.map(m => `<details ${total <= 12 ? "open" : ""}><summary>${enc(m.nombre)} <small>${cuantos(m.lista.length, "requisito", "requisitos")}</small></summary><table><tbody>${m.lista.map(x =>
+      `<tr><td><button class="abrir" data-a="similar" data-v="${enc(JSON.stringify([m.norma, x.req]))}">${enc(x.titulo)}</button></td><td>${RELACION[x.relacion]}</td><td>${enc(x.revisar ? "Revisar: texto cambiado" : GRADOS[x.valor])}</td></tr>`).join("")}</tbody></table></details>`).join("")
+    + (total ? '<p class="ojo">Orientativo. Aunque se parezcan, cumplir uno no garantiza cumplir el otro. Fuente: CISO Assistant.</p>' : mios.length > faltan.length ? "<p>Las tablas descargadas no relacionan este requisito con ningún otro.</p>" : "")
+    + (faltan.length ? `<p><button data-a="bajar-tablas" class="boton" ${bajandoTablas ? "disabled" : ""}>${bajandoTablas ? "Descargando…" : "Descargar equivalencias"}</button> Con ${enc(faltan.map(nombreMarco).join(", "))}.</p>` : "")
+    + (resto.length ? `<details><summary>${mios.length ? "Otros marcos" : "Marcos"} con equivalencias que no has descargado <small>${resto.length}</small></summary><p>${enc(resto.map(nombreMarco).sort((a, b) => a.localeCompare(b, "es")).join(" · "))}</p><p><button data-a="ir-biblioteca" class="boton">Abrir biblioteca</button></p></details>` : "");
+}
+// Baja las tablas entre este marco y los que ya tienes. Un fallo no detiene a las demás.
+async function bajarTablas() {
+  if (bajandoTablas) return;
+  const n = norma(R.norma), {tablas} = await api("similares", {id: n.id, req: reqAbierto.req}), fallos = [];
+  const cola = [...tablasDe(n.marco.archivo)].filter(([a]) => norma("M-" + a)).flatMap(([, t]) => t).filter(e => !tablas.includes(e[0]));
+  bajandoTablas = true;
+  try {
+    if ($("#similares")) await cargarSimilares();
+    for (const [archivo, a, b, origen] of cola) {
+      try { const d = await api("descargar-marco", {archivo}); await api("guardar-equivalencias", {archivo, a, b, pares: leerEquivalencias(d.texto, origen)}); }
+      catch (e) { fallos.push(e.message); }
+    }
+  } finally { bajandoTablas = false; }
+  if ($("#similares")) await cargarSimilares();
+  if (fallos.length) throw Error(`Tablas con error: ${fallos.length} de ${cola.length}. ${fallos[0]}`);
+}
+// Al abrir un similar se recuerda de dónde se viene, para poder volver.
+let camino = [];
+async function irARequisito(id, req) {
+  if (!norma(id)) throw Error("Ese marco ya no está descargado.");
+  panel = "requisitos"; elegir(id); await cargarRequisitos();
+  if (R?.norma !== id || !R.lista.some(r => r.req === req)) { cerrarDialogo(); throw Error("Ese requisito ya no está en el marco."); }
+  verRequisito(req, false, true);
+}
+function verRequisito(req, seguir, enCamino) {
+  if (!enCamino) camino = [];
+  const r = reqAbierto = R.lista.find(x => x.req === req), suNorma = R.norma;
   if (!seguir) cola = requisitosVistos().map(x => x.req);
   const antes = vecino(-1), despues = vecino(1);
   dialogo(r.titulo, (!r.localizado ? '<p class="ojo">No se localiza en el texto actual. Se conserva tu evaluación; para retirarla, elige «Sin evaluar» y borra la nota.</p>' : r.revisar ? '<p class="ojo">El texto ha cambiado desde tu evaluación. Revísala y guárdala de nuevo.</p>' : "")
     + `<div class="evaluar"><label>Implantación<select id="valor">${Object.entries(GRADOS).map(([k, t]) => `<option value="${k}" ${k === r.valor ? "selected" : ""}>${enc(t)}</option>`).join("")}</select></label>
     <label>Nota y evidencias<textarea id="evidencia" maxlength="4000" rows="3" placeholder="Responsable, documento, ubicación…">${enc(r.nota)}</textarea></label></div>`
     + (r.diferencias ? "<h3>Qué ha cambiado</h3>" + diferencias({...r.diferencias, cambios: r.diferencias.cambios.map(c => ({...c, apartado: "Texto"}))}) : "")
-    + `<h3>Texto${diaBoe(r.vigencia) ? ` <small>en vigor desde ${diaBoe(r.vigencia)}</small>` : ""}</h3><div class="texto">${enc(r.texto)}</div>`, `<span class="izquierda"><button data-a="requisito" data-v="-1" ${antes ? "" : "disabled"}>‹ Anterior</button><button data-a="requisito" data-v="1" ${despues ? "" : "disabled"}>Siguiente ›</button><span>${cola.indexOf(r.req) + 1} de ${cola.length}</span></span>
+    + `<h3>Texto${diaBoe(r.vigencia) ? ` <small>en vigor desde ${diaBoe(r.vigencia)}</small>` : ""}</h3><div class="texto">${enc(r.texto)}</div><h3>Similares en otros marcos</h3><div id="similares"><p>Buscando…</p></div>`, `<span class="izquierda">${camino.length ? `<button data-a="volver" title="${enc(camino.at(-1).titulo)}">‹ Volver a ${enc(norma(camino.at(-1).id)?.referencia || "el anterior")}</button>` : ""}<button data-a="requisito" data-v="-1" ${antes ? "" : "disabled"}>‹ Anterior</button><button data-a="requisito" data-v="1" ${despues ? "" : "disabled"}>Siguiente ›</button><span>${cola.indexOf(r.req) + 1} de ${cola.length}</span></span>
     <button data-a="guardar-requisito" class="${despues ? "" : "principal"}">Guardar</button>${despues ? '<button data-a="guardar-siguiente" class="principal" title="Ctrl+Intro">Guardar y siguiente</button>' : ""}`, "ficha");
   borrador = {cambiado: () => $("#valor").value !== r.valor || $("#evidencia").value.trim() !== r.nota, guardar: async () => {
     const valor = $("#valor").value, nota = $("#evidencia").value;
-    if (valor || nota.trim() || r.valor || r.nota || r.revisar) { await evaluarRequisito(r, valor, nota); await recargarRequisitos(); }
+    if (valor || nota.trim() || r.valor || r.nota || r.revisar) { await evaluarRequisito(suNorma, r, valor, nota); await recargarRequisitos(); }
   }};
-  $("#valor").focus();
+  $("#valor").focus(); hacer(cargarSimilares);
 }
 // Cambia el grado sin abrir la ficha. Si el texto ha cambiado, hay que verlo antes: se abre la ficha.
 function cambiarGrado(boton) {
@@ -306,7 +350,7 @@ function cambiarGrado(boton) {
   const volver = () => { if (!hecho && s.isConnected) { hecho = true; s.replaceWith(boton); } };
   s.addEventListener("blur", volver); s.addEventListener("keydown", e => { if (e.key === "Escape") { volver(); boton.focus(); } });
   s.addEventListener("change", () => { if (hecho) return; hecho = true; s.disabled = true; hacer(async () => {
-    try { await evaluarRequisito(r, s.value, r.nota); } catch (e) { s.replaceWith(boton); throw e; }
+    try { await evaluarRequisito(R.norma, r, s.value, r.nota); } catch (e) { s.replaceWith(boton); throw e; }
     await recargarRequisitos(); [...document.querySelectorAll("[data-req]")].find(f => f.dataset.req === r.req)?.querySelector(".grado").focus({preventScroll: true});
   }); });
   boton.replaceWith(s); s.focus();
@@ -358,6 +402,9 @@ const ACCIONES = {
   "salir-guardando": async () => { const seguir = alSeguir; if (await guardarBorrador()) seguir(); }, "salir-sin-guardar": () => { borrador = null; alSeguir(); }, "seguir-editando": () => { $("#d-salir").hidden = true; ($("#evidencia") || $("#nota")).focus(); },
   ver: (v, fuente) => ver(v, fuente), "ver-todas": () => { $("#mostrar").value = $("#buscar").value = ""; pintarArbol(); },
   avisos: k => dialogo(k + ": avisos", `<p>La consulta ha terminado, pero conviene que sepas esto:</p><ul>${(E.consulta.fuentes[k]?.avisos || []).map(a => `<li>${enc(a)}</li>`).join("")}</ul>`),
+  similar: v => abandonar(() => hacer(async () => { const [id, req] = JSON.parse(v); camino.push({id: R.norma, req: reqAbierto.req, titulo: reqAbierto.titulo}); await irARequisito(id, req); })),
+  volver: () => abandonar(() => hacer(async () => { const x = camino.pop(); await irARequisito(x.id, x.req); })),
+  "bajar-tablas": bajarTablas, "ir-biblioteca": () => abandonar(verBiblioteca),
   columnas: verColumnas,
   "aplicar-columnas": async () => { ocultas = new Set([...document.querySelectorAll(".columnas input:not(:checked)")].map(x => x.value)); if (ocultas.has(orden)) orden = ""; $("#dialogo").close(); pintarArbol(); await recordar({ocultas: [...ocultas], orden, sentido}); },
   leidos: async () => { await api("leer", {ids: E.cambios.filter(c => !c.leido && (!sel || c.norma === sel)).map(c => c.id), leido: true}); await refrescar(); },

@@ -170,3 +170,22 @@ function leerMarco(texto) {
   return {nombre: es(d, "name"), referencia: cadena(d.ref_id), version: cadena(d.version), proveedor: cadena(d.provider), derechos: cadena(d.copyright), idioma: marcos.some(m => (m.requirement_nodes || []).some(n => n.translations?.es)) ? "es" : cadena(d.locale), lista};
   function falta() { throw Error("requisito sin identificador"); }
 }
+
+// Convierte una tabla de equivalencias en [requisito de A, requisito de B, relación]. origen es el marco A.
+// Relación, vista desde A: "=" equivale, "<" está incluido en B, ">" abarca B, "~" coincide en parte.
+function leerEquivalencias(texto, origen) {
+  const d = leerYaml(texto), tablas = [d?.objects?.requirement_mapping_set, d?.objects?.requirement_mapping_sets].flat().filter(Boolean), pares = new Map();
+  const SIGNO = {equal: "=", subset: "<", superset: ">", intersect: "~"}, VUELTA = {"=": "=", "<": ">", ">": "<", "~": "~"};
+  const marco = u => String(u).split(":framework:").pop(), id = u => { const r = String(u ?? "").split(":req_node:"); if (r.length !== 2 || !r[1]) throw Error("requisito sin identificador"); return r[1]; };
+  for (const t of tablas) {
+    const directa = marco(t.source_framework_urn) === origen;
+    if (!directa && marco(t.target_framework_urn) !== origen) throw Error("la tabla no corresponde a este marco");
+    for (const m of t.requirement_mappings || []) {
+      const s = Object.hasOwn(SIGNO, m.relationship) ? SIGNO[m.relationship] : null; if (!s) throw Error("relación desconocida: " + m.relationship);
+      const x = id(m.source_requirement_urn), y = id(m.target_requirement_urn), [a, b, r] = directa ? [x, y, s] : [y, x, VUELTA[s]], k = a + "\n" + b;
+      pares.set(k, [a, b, pares.has(k) && pares.get(k)[2] !== r ? "~" : r]);  // Si la tabla se contradice, solo se afirma lo mínimo.
+    }
+  }
+  if (!pares.size) throw Error("la tabla está vacía");
+  return [...pares.values()];
+}

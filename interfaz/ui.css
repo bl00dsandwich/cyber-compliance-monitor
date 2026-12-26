@@ -47,3 +47,4 @@ dialog{padding:0;border:1px solid #777;width:min(760px,94vw);max-height:88vh;box
 .d-pie{flex-wrap:wrap}.izquierda{display:flex;align-items:center;gap:6px;margin-right:auto}dialog.ficha .d-cuerpo{height:52vh}
 .grado{border:1px solid transparent;background:none;padding:0 4px;margin-left:-5px;text-align:left}.grado:hover{border-color:#0078d7;background:#fff}#abajo select[data-grado]{padding:0;margin-left:-5px}
 #d-salir:not([hidden])+.d-pie{display:none}
+#similares summary{cursor:pointer;padding:3px 0;font-weight:600}#similares td:first-child{white-space:normal;width:60%}#similares td{height:22px;vertical-align:top}#similares .abrir{color:#0757a8;text-decoration:underline;text-underline-offset:2px}#similares p{margin:6px 0}#similares table{margin-bottom:6px}
