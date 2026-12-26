@@ -25,11 +25,15 @@ Avisa de los cambios en las normas que elijas. Sin instalación, sin cuenta y si
 
 La primera consulta muestra lo publicado desde enero del año pasado (o las últimas noticias de cada organismo), marcado como **Anterior a tu vigilancia**. Las siguientes avisan de lo que cambie. Al abrirse, LexMon consulta solo si hoy aún no lo ha hecho o si hay normas vigiladas sin datos o con error. Para cerrar, usa **Archivo > Salir**.
 
+Si ya vigilas alguna norma, la ventana se abre mostrando solo las vigiladas; con **Ver todas** añades más. LexMon recuerda el orden, las columnas, el panel y su altura, y si prefieres otra vista, la última que elijas en el desplegable.
+
 La ventana funciona como un explorador de procesos:
 
 - **Árbol:** cada norma, con su desarrollo y sus guías debajo. La relación es orientativa. Pulsa una columna para ordenar; la tercera pulsación vuelve al árbol.
 - **Colores:** verde, cambios sin leer; rojo, error en la fuente; amarillo, requisitos por revisar; azul, vigilada. Están en Ayuda > Colores.
 - **Panel inferior:** cambios o requisitos de la norma elegida.
+- **Barra inferior:** pulsa los cambios sin leer, lo pendiente de revisar o una fuente con error para ver solo las normas afectadas.
+- **Columnas:** elígelas en **Ver > Columnas** o con el botón derecho en la cabecera.
 - **Doble clic:** propiedades y nota de la norma.
 - **Teclado:** flechas, Espacio para vigilar, Intro para Propiedades y F5 para consultar.
 
@@ -83,6 +87,8 @@ El botón **Biblioteca** ofrece 259 marcos de controles de 33 países o ámbitos
 ## Requisitos (opcional)
 
 Selecciona una norma y pulsa **Requisitos** para ver qué exige y anotar cómo la cumples. Si aún no están, un botón los descarga del BOE o de la biblioteca; no hace falta vigilar la norma. Cada requisito admite un grado de implantación (N, P, L, F o No aplica) y una nota con evidencias. Si cambia su texto oficial, pasa a **Revisar** y muestra la diferencia; tu evaluación se conserva.
+
+Para ir rápido, cambia el grado directamente en la lista, o abre un requisito y usa **Guardar y siguiente** (Ctrl+Intro), que recorre los que muestra el filtro. Si cierras con algo sin guardar, LexMon pregunta antes. La columna **Evaluados** cuenta los que ya tienen grado, no los que se cumplen.
 
 - **BOE:** un requisito por artículo, disposición o anexo, con el texto oficial. Los que no tienen contenido vigente se omiten.
 - **ENS:** además, las medidas del anexo II una a una.

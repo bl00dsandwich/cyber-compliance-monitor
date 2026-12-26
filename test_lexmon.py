@@ -255,6 +255,35 @@ class Vigilancia(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.m.elegir_paises(malo)
 
+    def test_preferencias(self):
+        self.assertEqual(self.m.preferencias(), {})
+        self.assertEqual(self.m.preferencias({"panel": "requisitos", "ocultas": ["area"]})["panel"], "requisitos")
+        self.assertEqual(m.Motor(self.dir.name, self.fuente).preferencias()["ocultas"], ["area"])
+        for malo in ([], "x", {"x": "a" * 3000}):
+            with self.assertRaises(ValueError):
+                self.m.preferencias(malo)
+        self.assertEqual(self.m.preferencias()["panel"], "requisitos")
+
+    def test_evaluados(self):
+        """Cuenta los requisitos con grado, también en datos de una versión anterior."""
+        def cuenta(id_):
+            return self.norma(id_)["evaluados"], self.norma(id_)["requisitos"]
+        self.assertEqual(cuenta("ENS"), (0, 0))
+        self.m.descargar_requisitos("ENS")
+        self.assertEqual(cuenta("ENS"), (0, len(self.m.requisitos("ENS")["lista"])))
+        self.evaluar("ENS", "a1", "", "Solo una nota")
+        self.assertEqual(cuenta("ENS")[0], 0)
+        self.evaluar("ENS", "a1", "P")
+        self.m.guardar_marco("mi marco", Fuente.sha(b"uno"), self.marco("A", "B"))
+        self.evaluar("M-mi marco", "c0", "NA")
+        antes = cuenta("ENS"), cuenta("M-mi marco")
+        self.assertEqual((antes[0][0], antes[1]), (1, (1, 2)))
+        with self.m.db() as db:
+            db.execute("DELETE FROM estado WHERE clave LIKE 'evaluados:%'")
+        self.assertEqual(cuenta("ENS"), (0, 0))
+        self.m = m.Motor(self.dir.name, self.fuente)
+        self.assertEqual((cuenta("ENS"), cuenta("M-mi marco")), antes)
+
     def marco(self, *textos):
         return dict(nombre="Mi marco", referencia="MM", version="1", proveedor="Autor", derechos="©", idioma="es", pais="INT",
                     lista=[dict(req=f"c{i}", titulo=f"Control {i}", texto=t) for i, t in enumerate(textos)])

@@ -6,12 +6,17 @@ const hora = s => s ? new Date(s).toLocaleString("es-ES", {dateStyle: "short", t
 const dia = s => /^\d{4}-\d{2}-\d{2}/.test(s || "") ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "";
 const diaBoe = s => /^[12]\d{7}$/.test(s || "") ? s.slice(6) + "/" + s.slice(4, 6) + "/" + s.slice(0, 4) : "";
 const token = $("meta[name=lexmon]").content;
-const COLUMNAS = [["nombre", "Norma o guía"], ["referencia", "Referencia"], ["situacion", "Situación"], ["sin_leer", "Cambios"], ["revisar", "Por revisar"],
+const COLUMNAS = [["nombre", "Norma o guía"], ["referencia", "Referencia"], ["situacion", "Situación"], ["sin_leer", "Cambios"], ["evaluados", "Evaluados"], ["revisar", "Por revisar"],
   ["comprobada", "Comprobada"], ["fuente", "Fuente"], ["pais", "País"], ["area", "Área"], ["relacion", "Relación"]];
 const NOMBRE_PAIS = Object.fromEntries(PAISES.map(([k, t]) => [k, {UE: "Unión Europea", INT: "Internacional"}[k] || t]));
 const IDIOMAS = {es: "Español", en: "Inglés", fr: "Francés", de: "Alemán", it: "Italiano", nl: "Neerlandés", cs: "Checo", da: "Danés", et: "Estonio", hu: "Húngaro", lt: "Lituano", tr: "Turco", zh: "Chino"};
 const GRADOS = {"": "Sin evaluar", NA: "No aplica", N: "N · No alcanzado", P: "P · Parcialmente alcanzado", L: "L · Ampliamente alcanzado", F: "F · Totalmente alcanzado"};
 let E, crudo = "", R = null, sel = null, panel = "cambios", orden = "", sentido = 1, filas = [], marca = null, espera, cerrado = false, reqFiltro = "", reqVer = "", bibFiltro = "", bibPais = "", bajando = "";
+// Aspecto de la ventana. Se conserva entre sesiones.
+let pref = {}, ocultas = new Set(["area", "relacion"]);
+const VISTAS = ["", "sugeridas", "vigiladas"], AVISOS = {novedades: "Normas con cambios sin leer", revisar: "Normas con requisitos por revisar", errores: "Normas con error"};
+const cuantos = (n, uno, varios) => n + " " + (n === 1 ? uno : varios);
+const recordar = d => { Object.assign(pref, d); return api("preferencias", {valor: pref}); };
 const plegadas = new Set(), elegidos = new Set(), fallidos = new Map();
 let lote = null;
 const norma = id => E.normas.find(n => n.id === id);
@@ -56,14 +61,15 @@ async function refrescar() {
 const dePais = p => !E.paises.length || E.paises.includes(p);
 function calcularFilas() {
   const q = llano($("#buscar").value), ver = $("#mostrar").value;
-  const coincide = n => dePais(n.codigoPais) && (!ver || (ver === "sugeridas" ? n.nivel : ver === "vigiladas" ? n.vigilar : ver === "novedades" ? n.sin_leer : ver === "revisar" ? n.revisar : n.errores.length))
+  // Un aviso no se oculta aunque la norma sea de otro país.
+  const coincide = n => (AVISOS[ver] || dePais(n.codigoPais)) && (!ver || (ver === "sugeridas" ? n.nivel : ver === "vigiladas" ? n.vigilar : ver === "novedades" ? n.sin_leer : ver === "revisar" ? n.revisar : n.errores.length))
     && llano([n.nombre, n.referencia, n.oficial, n.id, n.pais, n.area, n.ambito, n.fuente, n.nota, n.sugerencia].join(" ")).includes(q);
   if (orden) {
     const v = E.normas.filter(coincide).sort((a, b) => sentido * (typeof a[orden] === "number" ? a[orden] - b[orden]
       : String(a[orden] ?? "").localeCompare(String(b[orden] ?? ""), "es", {numeric: true})));
     return v.map(n => ({n, nivel: 0, hijos: 0, contexto: false}));
   }
-  const filtrando = q || ver || E.paises.length;
+  const filtrando = q || (ver && ver !== "vigiladas") || E.paises.length;
   const rama = (n, nivel) => {
     const suyas = hijas(n.id), debajo = suyas.flatMap(h => rama(h, nivel + 1)), propia = coincide(n);
     if (!propia && !debajo.length) return [];
@@ -72,34 +78,45 @@ function calcularFilas() {
   };
   return hijas("").flatMap(n => rama(n, 0));
 }
-const columnas = () => E.contexto.length ? [...COLUMNAS.slice(0, 2), ["nivel", "Sugerencia"], ...COLUMNAS.slice(2)] : COLUMNAS;
+const todasColumnas = () => E.contexto.length ? [...COLUMNAS.slice(0, 2), ["nivel", "Sugerencia"], ...COLUMNAS.slice(2)] : COLUMNAS;
+const columnas = () => todasColumnas().filter(([k]) => !ocultas.has(k));
+const CELDAS = {
+  referencia: n => `<td>${enc(n.referencia)}</td>`, nivel: n => `<td class="sugerencia" title="${enc(n.sugerencia)}">${enc(n.sugerencia)}</td>`,
+  situacion: n => `<td class="sugerencia" title="${enc(n.errores.join("\n"))}">${enc(n.errores.length ? "Error: " + n.errores[0] : n.situacion)}</td>`,
+  sin_leer: n => `<td class="num">${n.sin_leer || ""}</td>`, evaluados: n => `<td class="num">${n.requisitos ? n.evaluados + " de " + n.requisitos : ""}</td>`, revisar: n => `<td class="num">${n.revisar || ""}</td>`,
+  comprobada: n => `<td>${hora(n.comprobada)}</td>`, fuente: n => `<td>${enc(n.fuente || "Solo enlace")}</td>`, pais: n => `<td>${enc(n.pais)}</td>`, area: n => `<td>${enc(n.area)}</td>`, relacion: n => `<td>${enc(n.relacion)}</td>`,
+};
 const color = n => n.errores.length ? "c-error" : n.sin_leer ? "c-nuevo" : n.revisar ? "c-revisar" : n.vigilar ? "c-vigilada" : "c-inactiva";
 
 function pintarArbol() {
   filas = calcularFilas();
+  const visibles = columnas().slice(1);
   $("#cabecera").innerHTML = columnas().map(([k, t]) => `<th aria-sort="${orden === k ? (sentido > 0 ? "ascending" : "descending") : "none"}"><button data-orden="${k}" tabindex="-1">${t}${orden === k ? (sentido > 0 ? " ▲" : " ▼") : ""}</button></th>`).join("");
   $("#normas").innerHTML = filas.map(({n, nivel, hijos, abierta, contexto}) => `<tr data-id="${enc(n.id)}" aria-level="${nivel + 1}" ${hijos ? `aria-expanded="${!!abierta}"` : ""} aria-selected="${n.id === sel}" class="${color(n)}${n.id === sel ? " sel" : ""}${contexto ? " contexto" : ""}">
-   <td class="n${nivel}"><span class="plegar" ${hijos ? `data-plegar="${enc(n.id)}"` : ""}>${hijos ? (abierta ? "−" : "+") : ""}</span><input type="checkbox" tabindex="-1" data-casilla="${enc(n.id)}" aria-label="Vigilar ${enc(n.nombre)}" ${n.vigilar ? "checked" : ""} ${n.fuente ? "" : 'disabled title="Solo enlace: la fuente no permite vigilarla"'}><span class="icono ${n.oficial ? "ley" : "guia"}"></span>${enc(n.nombre)}</td>
-   <td>${enc(n.referencia)}</td>${E.contexto.length ? `<td class="sugerencia" title="${enc(n.sugerencia)}">${enc(n.sugerencia)}</td>` : ""}<td class="sugerencia" title="${enc(n.errores.join("\n"))}">${enc(n.errores.length ? "Error: " + n.errores[0] : n.situacion)}</td><td class="num">${n.sin_leer || ""}</td><td class="num">${n.revisar || ""}</td><td>${hora(n.comprobada)}</td><td>${enc(n.fuente || "Solo enlace")}</td><td>${enc(n.pais)}</td><td>${enc(n.area)}</td><td>${enc(n.relacion)}</td></tr>`).join("");
+   <td class="n${nivel}"><span class="plegar" ${hijos ? `data-plegar="${enc(n.id)}"` : ""}>${hijos ? (abierta ? "−" : "+") : ""}</span><input type="checkbox" tabindex="-1" data-casilla="${enc(n.id)}" aria-label="Vigilar ${enc(n.nombre)}" ${n.vigilar ? "checked" : ""} ${n.fuente ? "" : 'disabled title="Solo enlace: la fuente no permite vigilarla"'}><span class="icono ${n.oficial ? "ley" : "guia"}"></span>${enc(n.nombre)}</td>${visibles.map(([k]) => CELDAS[k](n)).join("")}</tr>`).join("");
   $("#vacio").hidden = filas.length > 0;
   $("#consultar").disabled = E.ocupado || !E.normas.some(n => n.vigilar);
   $("#consultar").textContent = E.ocupado ? "Consultando…" : "Consultar ahora";
   $("#b-propiedades").disabled = !sel;
-  const activo = $("#mostrar").value === "sugeridas", vistas = new Set(filas.map(f => f.n.id)), ocultas = E.normas.filter(n => n.vigilar && !vistas.has(n.id)).length;
-  $("#filtro").hidden = !activo && !E.paises.length;
-  const paises = E.paises.length ? `Países: <b>${enc(E.paises.map(p => NOMBRE_PAIS[p] || p).join(", "))}</b>.` : "";
-  if (!activo && paises) $("#filtro").innerHTML = `<span>${paises} En la biblioteca hay ${BIBLIOTECA.filter(b => E.paises.includes(b[3])).length} marcos de esta selección.${ocultas ? ` Vigiladas que no se ven: ${ocultas}.` : ""}</span><button data-a="biblioteca">Abrir biblioteca</button><button data-a="paises">Cambiar países</button><button data-a="quitar-filtros">Ver todas</button>`;
-  if (activo) $("#filtro").innerHTML = `<span>${paises} Filtro según tu organización: <b>${E.normas.filter(n => n.nivel && dePais(n.codigoPais)).length}</b> normas y guías. Es orientativo; confirma el alcance.${sectorSinNormas(E.contexto) ? ` El catálogo no tiene normas propias de tu sector (${enc(sectorSinNormas(E.contexto))}): añádelas a tu revisión.` : ""}${ocultas ? ` Vigiladas que no se ven: ${ocultas}.` : ""}</span>
+  const ver = $("#mostrar").value, activo = ver === "sugeridas", vistas = new Set(filas.filter(f => !f.contexto).map(f => f.n.id)), tapadas = plegadas.size ? 0 : E.normas.filter(n => n.vigilar && !vistas.has(n.id)).length;
+  $("#filtro").hidden = !ver && !E.paises.length;
+  const paises = E.paises.length ? `Países: <b>${enc(E.paises.map(p => NOMBRE_PAIS[p] || p).join(", "))}</b>.` : "", faltan = tapadas ? ` Vigiladas que no se ven: ${tapadas}.` : "";
+  if (AVISOS[ver]) $("#filtro").innerHTML = `<span>${AVISOS[ver]}: <b>${vistas.size}</b></span><button data-a="ver-todas">Ver todas</button>`;
+  else if (ver === "vigiladas") $("#filtro").innerHTML = `<span>${paises} Solo se muestran las normas que vigilas.${faltan}</span>${paises ? '<button data-a="paises">Cambiar países</button>' : ""}<button data-a="ver-todas">Ver todas para añadir más</button>`;
+  else if (!activo && paises) $("#filtro").innerHTML = `<span>${paises} En la biblioteca hay ${BIBLIOTECA.filter(b => E.paises.includes(b[3])).length} marcos de esta selección.${faltan}</span><button data-a="biblioteca">Abrir biblioteca</button><button data-a="paises">Cambiar países</button><button data-a="quitar-filtros">Ver todas</button>`;
+  if (activo) $("#filtro").innerHTML = `<span>${paises} Filtro según tu organización: <b>${E.normas.filter(n => n.nivel && dePais(n.codigoPais)).length}</b> normas y guías. Es orientativo; confirma el alcance.${sectorSinNormas(E.contexto) ? ` El catálogo no tiene normas propias de tu sector (${enc(sectorSinNormas(E.contexto))}): añádelas a tu revisión.` : ""}${faltan}</span>
     <button data-a="vigilar-probables" ${E.normas.some(n => n.nivel === 3 && n.fuente && !n.vigilar && dePais(n.codigoPais)) ? "" : "disabled"}>Vigilar las probables</button><button data-a="contexto">Cambiar respuestas</button><button data-a="quitar-filtros">Ver todas</button>`;
 }
 
 function pintarPie() {
   const c = E.consulta, cuenta = f => E.normas.filter(f).length;
-  const partes = [`Vigiladas: ${cuenta(n => n.vigilar)}`, `Cambios sin leer: ${E.cambios.filter(x => !x.leido).length}`, `Por revisar: ${E.normas.reduce((t, n) => t + n.revisar, 0)}`,
-    E.ocupado ? "Consultando las fuentes…" : c ? "Última consulta: " + hora(c.fin) : "Sin consultas"].map(t => `<span>${enc(t)}</span>`);
+  const ir = (t, n, v) => n ? `<button data-a="ver:${v}" title="Ver estas normas">${t}: ${n}</button>` : `<span>${t}: 0</span>`;
+  const partes = [ir("Vigiladas", cuenta(n => n.vigilar), "vigiladas"), ir("Cambios sin leer", E.cambios.filter(x => !x.leido).length, "novedades"), ir("Por revisar", E.normas.reduce((t, n) => t + n.revisar, 0), "revisar"),
+    `<span>${enc(E.ocupado ? "Consultando las fuentes…" : c ? "Última consulta: " + hora(c.fin) : "Sin consultas")}</span>`];
   if (c && !E.ocupado) {
     if (c.error) partes.push(`<span class="mal">${enc(c.error)}</span>`);
-    for (const [k, f] of Object.entries(c.fuentes)) partes.push(`<span class="${f.con_error ? "mal" : f.avisos.length ? "ojo" : "bien"}" title="${enc(f.avisos.join("\n"))}">${enc(k)}: ${f.con_error ? `${f.con_error} de ${f.normas} con error` : f.avisos.length ? "con avisos" : "correcto"}</span>`);
+    for (const [k, f] of Object.entries(c.fuentes)) partes.push(f.con_error ? `<button class="mal" data-a="ver:errores" data-v="${enc(k)}" title="Ver las normas con error">${enc(k)}: ${f.con_error} de ${f.normas} con error</button>`
+      : f.avisos.length ? `<button class="ojo" data-a="avisos" data-v="${enc(k)}" title="Ver los avisos">${enc(k)}: con avisos</button>` : `<span class="bien">${enc(k)}: correcto</span>`);
   }
   $("#pie").innerHTML = partes.join("");
 }
@@ -112,7 +129,7 @@ function pintarPanel() {
 }
 function pintarCambios() {
   const n = sel && norma(sel), lista = E.cambios.filter(c => !n || c.norma === sel), sin = lista.filter(c => !c.leido).length, alto = $("#abajo").scrollTop;
-  $("#abajo").innerHTML = `<div class="titulo"><b>${n ? enc(n.nombre) : "Todas las normas"}</b><span>${lista.length} cambios, ${sin} sin leer</span>${sin ? '<button data-a="leidos">Marcar como leídos</button>' : ""}${n ? '<button data-a="todas">Ver todas</button>' : ""}</div>`
+  $("#abajo").innerHTML = `<div class="titulo"><b>${n ? enc(n.nombre) : "Todas las normas"}</b><span>${cuantos(lista.length, "cambio", "cambios")}, ${sin} sin leer</span>${sin ? '<button data-a="leidos">Marcar como leídos</button>' : ""}${n ? '<button data-a="todas">Ver todas</button>' : ""}</div>${(n?.errores || []).map(e => `<p class="mal">Error en la última consulta: ${enc(e)}</p>`).join("")}`
    + (lista.length ? `<table><thead><tr><th>Título</th>${n ? "" : "<th>Norma</th>"}<th>Tipo</th><th>Publicado</th><th>Detectado</th></tr></thead><tbody>${lista.map(c => `<tr data-cambio="${c.id}" class="${c.leido ? "" : "c-nuevo"}"><td><button class="abrir">${enc(c.titulo)}</button></td>${n ? "" : `<td>${enc(norma(c.norma)?.referencia || c.norma)}</td>`}<td>${enc(c.tipo)}</td><td>${dia(c.fecha)}</td><td>${c.previo ? "Anterior a tu vigilancia" : hora(c.visto)}</td></tr>`).join("")}</tbody></table>`
    : `<p>${n && !n.fuente ? "Solo enlace: esta fuente no permite la consulta automática, así que no se vigila." : n && !n.vigilar ? "No vigilas esta norma, así que no hay novedades que mostrar." : n && n.situacion === "Pendiente de consultar" ? "Pulsa Consultar ahora para ver sus novedades." : E.consulta ? "No se han detectado cambios ni publicaciones recientes." : "Marca las normas que te afectan y pulsa Consultar ahora. Verás lo publicado desde el año pasado y, a partir de entonces, lo que cambie."}</p>`
    + (n?.fuente && !n.vigilar ? '<p><button data-a="vigilar-consultar" class="boton">Vigilar y consultar</button></p>' : "")
@@ -142,16 +159,31 @@ function ofertaRequisitos(n) {
   return norma("M-" + b[0]) ? `<p><button data-a="ver-controles" class="boton">Ver los controles descargados: ${enc(b[1])}</button></p>`
     : `<p><button data-a="bajar-controles" class="boton">Descargar ${b[5]} controles de la biblioteca</button> ${enc(b[1])}, en ${enc((IDIOMAS[b[4]] || b[4]).toLowerCase())}. Texto no oficial. Derechos: ${enc(b[6] || "sin indicar")}</p>`;
 }
+const requisitosVistos = () => { const q = llano(reqFiltro); return R.lista.filter(r => (!reqVer || (reqVer === "revisar" ? r.revisar : r.valor === reqVer.slice(1))) && llano(r.titulo + " " + r.texto + " " + r.nota).includes(q)); };
 function pintarListaRequisitos() {
-  const q = llano(reqFiltro), v = R.lista.filter(r => (!reqVer || (reqVer === "revisar" ? r.revisar : r.valor === reqVer.slice(1))) && llano(r.titulo + " " + r.texto + " " + r.nota).includes(q));
+  const v = requisitosVistos();
   $("#req-lista").innerHTML = v.length ? `<table><thead><tr><th>Requisito</th><th>Implantación</th><th>Situación</th><th>Nota y evidencias</th><th>Evaluado</th></tr></thead><tbody>${v.map(r =>
-    `<tr data-req="${enc(r.req)}" class="${r.revisar ? "c-revisar" : r.valor ? "c-vigilada" : ""}"><td><button class="abrir">${enc(r.titulo)}</button></td><td>${enc(GRADOS[r.valor])}</td><td>${!r.localizado ? "No localizado" : r.revisar ? "Revisar: texto cambiado" : ""}</td><td>${enc(r.nota.length > 90 ? r.nota.slice(0, 90) + "…" : r.nota)}</td><td>${hora(r.fecha)}</td></tr>`).join("")}</tbody></table>` : "<p>Ningún requisito coincide.</p>";
+    `<tr data-req="${enc(r.req)}" class="${r.revisar ? "c-revisar" : r.valor ? "c-vigilada" : ""}"><td><button class="abrir">${enc(r.titulo)}</button></td><td><button class="grado" data-grado title="Cambiar el grado">${enc(GRADOS[r.valor])}</button></td><td>${!r.localizado ? "No localizado" : r.revisar ? "Revisar: texto cambiado" : ""}</td><td>${enc(r.nota.length > 90 ? r.nota.slice(0, 90) + "…" : r.nota)}</td><td>${hora(r.fecha)}</td></tr>`).join("")}</tbody></table>` : "<p>Ningún requisito coincide.</p>";
 }
 
 // --- Diálogos ---
+let borrador = null, alSeguir = null, guardando = false;  // borrador: {cambiado(), guardar()} del diálogo abierto.
+const sinGuardar = () => $("#dialogo").open && !!borrador?.cambiado();
+// Antes de abandonar un diálogo con texto escrito, pregunta.
+function abandonar(seguir) {
+  if (guardando) return;
+  if (!sinGuardar()) return seguir();
+  alSeguir = seguir; $("#d-salir").hidden = false; $("#d-salir .principal").focus();
+}
+const cerrarDialogo = () => { borrador = null; $("#dialogo").close(); };
+async function guardarBorrador() {
+  if (guardando) return false;
+  guardando = true;
+  try { await borrador.guardar(); borrador = null; return true; } finally { guardando = false; }
+}
 function dialogo(titulo, cuerpo, botones = "", clase = "") {
-  const d = $("#dialogo"); d.className = clase;
-  d.innerHTML = `<div class="d-cab"><h2 id="d-titulo">${enc(titulo)}</h2><button data-a="cerrar" aria-label="Cerrar">✕</button></div><div class="d-cuerpo">${cuerpo}</div><p id="d-error" class="mal" hidden></p><div class="d-pie">${botones}<button data-a="cerrar">Cerrar</button></div>`;
+  const d = $("#dialogo"); d.className = clase; borrador = null;
+  d.innerHTML = `<div class="d-cab"><h2 id="d-titulo">${enc(titulo)}</h2><button data-a="cerrar" aria-label="Cerrar">✕</button></div><div class="d-cuerpo">${cuerpo}</div><p id="d-error" class="mal" hidden></p><div id="d-salir" hidden><span>Tienes cambios sin guardar.</span><button data-a="salir-guardando" class="principal">Guardar</button><button data-a="salir-sin-guardar">Descartar</button><button data-a="seguir-editando">Seguir editando</button></div><div class="d-pie">${botones}<button data-a="cerrar">Cerrar</button></div>`;
   if (!d.open) d.showModal();
   d.querySelector(".d-cuerpo").scrollTop = 0;
 }
@@ -168,6 +200,7 @@ function propiedades() {
     ["Sugerencia", enc(n.sugerencia)], ["Relación", n.padre && enc(n.relacion + ": " + norma(n.padre).nombre)], ["Fuente", enc(n.fuente || "Solo enlace. No se vigila")], ["Situación", enc(n.situacion)], ["Última comprobación correcta", hora(n.comprobada)],
     ["Errores", n.errores.map(e => `<div class="mal">${enc(e)}</div>`).join("")], [n.marco ? "Origen" : "Texto oficial", enlace(n.url, n.marco ? "Abrir en CISO Assistant" : "Abrir fuente oficial")]])
     + `<label>Nota<textarea id="nota" maxlength="2000" rows="4" placeholder="Alcance, responsable, motivo…">${enc(n.nota)}</textarea></label>`, '<button data-a="guardar-nota" class="principal">Guardar nota</button>');
+  borrador = {cambiado: () => $("#nota").value.trim() !== n.nota, guardar: async () => { await api("nota", {id: n.id, nota: $("#nota").value}); await refrescar(); }};
 }
 function verCambio(id) {
   const c = E.cambios.find(x => x.id === id); if (!c) return;
@@ -243,14 +276,45 @@ async function traerMarco(archivo) {
     return m;
   } finally { bajando = ""; pintarBiblioteca(); }
 }
-let reqAbierto = null;
-function verRequisito(req) {
+// La cola es la lista visible al abrir: así «Siguiente» no salta aunque el filtro deje de mostrar lo ya evaluado.
+let reqAbierto = null, cola = [];
+const vecino = paso => { for (let i = cola.indexOf(reqAbierto.req) + paso; cola[i]; i += paso) if (R.lista.some(r => r.req === cola[i])) return cola[i]; return null; };
+const evaluarRequisito = (r, valor, nota) => api("evaluar", {id: R.norma, req: r.req, valor, nota, huella: r.huella});
+async function recargarRequisitos() { const alto = $("#abajo").scrollTop; await cargarRequisitos(); $("#abajo").scrollTop = alto; await refrescar(); }
+function verRequisito(req, seguir) {
   const r = reqAbierto = R.lista.find(x => x.req === req);
+  if (!seguir) cola = requisitosVistos().map(x => x.req);
+  const antes = vecino(-1), despues = vecino(1);
   dialogo(r.titulo, (!r.localizado ? '<p class="ojo">No se localiza en el texto actual. Se conserva tu evaluación; para retirarla, elige «Sin evaluar» y borra la nota.</p>' : r.revisar ? '<p class="ojo">El texto ha cambiado desde tu evaluación. Revísala y guárdala de nuevo.</p>' : "")
     + `<div class="evaluar"><label>Implantación<select id="valor">${Object.entries(GRADOS).map(([k, t]) => `<option value="${k}" ${k === r.valor ? "selected" : ""}>${enc(t)}</option>`).join("")}</select></label>
     <label>Nota y evidencias<textarea id="evidencia" maxlength="4000" rows="3" placeholder="Responsable, documento, ubicación…">${enc(r.nota)}</textarea></label></div>`
     + (r.diferencias ? "<h3>Qué ha cambiado</h3>" + diferencias({...r.diferencias, cambios: r.diferencias.cambios.map(c => ({...c, apartado: "Texto"}))}) : "")
-    + `<h3>Texto${diaBoe(r.vigencia) ? ` <small>en vigor desde ${diaBoe(r.vigencia)}</small>` : ""}</h3><div class="texto">${enc(r.texto)}</div>`, '<button data-a="guardar-requisito" class="principal">Guardar</button>');
+    + `<h3>Texto${diaBoe(r.vigencia) ? ` <small>en vigor desde ${diaBoe(r.vigencia)}</small>` : ""}</h3><div class="texto">${enc(r.texto)}</div>`, `<span class="izquierda"><button data-a="requisito" data-v="-1" ${antes ? "" : "disabled"}>‹ Anterior</button><button data-a="requisito" data-v="1" ${despues ? "" : "disabled"}>Siguiente ›</button><span>${cola.indexOf(r.req) + 1} de ${cola.length}</span></span>
+    <button data-a="guardar-requisito" class="${despues ? "" : "principal"}">Guardar</button>${despues ? '<button data-a="guardar-siguiente" class="principal" title="Ctrl+Intro">Guardar y siguiente</button>' : ""}`, "ficha");
+  borrador = {cambiado: () => $("#valor").value !== r.valor || $("#evidencia").value.trim() !== r.nota, guardar: async () => {
+    const valor = $("#valor").value, nota = $("#evidencia").value;
+    if (valor || nota.trim() || r.valor || r.nota || r.revisar) { await evaluarRequisito(r, valor, nota); await recargarRequisitos(); }
+  }};
+  $("#valor").focus();
+}
+// Cambia el grado sin abrir la ficha. Si el texto ha cambiado, hay que verlo antes: se abre la ficha.
+function cambiarGrado(boton) {
+  const r = R.lista.find(x => x.req === boton.closest("[data-req]").dataset.req);
+  if (r.revisar || !r.localizado) return verRequisito(r.req);
+  const s = document.createElement("select"); let hecho = false; s.dataset.grado = ""; s.setAttribute("aria-label", "Implantación");
+  s.innerHTML = Object.entries(GRADOS).map(([k, t]) => `<option value="${k}" ${k === r.valor ? "selected" : ""}>${enc(t)}</option>`).join("");
+  const volver = () => { if (!hecho && s.isConnected) { hecho = true; s.replaceWith(boton); } };
+  s.addEventListener("blur", volver); s.addEventListener("keydown", e => { if (e.key === "Escape") { volver(); boton.focus(); } });
+  s.addEventListener("change", () => { if (hecho) return; hecho = true; s.disabled = true; hacer(async () => {
+    try { await evaluarRequisito(r, s.value, r.nota); } catch (e) { s.replaceWith(boton); throw e; }
+    await recargarRequisitos(); [...document.querySelectorAll("[data-req]")].find(f => f.dataset.req === r.req)?.querySelector(".grado").focus({preventScroll: true});
+  }); });
+  boton.replaceWith(s); s.focus();
+  try { s.showPicker(); } catch { /* Sin apertura automática: se abre con un clic. */ }
+}
+function verColumnas() {
+  dialogo("Columnas", `<p>Elige qué columnas se ven en la tabla de normas.</p><div class="casillas columnas">${todasColumnas().slice(1).map(([k, t]) => `<label><input type="checkbox" value="${k}" ${ocultas.has(k) ? "" : "checked"}>${enc(t)}</label>`).join("")}</div>
+    <p>Evaluados indica cuántos requisitos tienen un grado asignado, no cuántos se cumplen.</p>`, '<button data-a="aplicar-columnas" class="principal">Aplicar</button>');
 }
 
 // --- Acciones ---
@@ -277,18 +341,31 @@ async function exportar(formato, id) {
   a.href = URL.createObjectURL(new Blob([d.tipo === "text/csv" ? "\ufeff" : "", d.contenido], {type: d.tipo}));
   a.download = d.nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-function cambiarPanel(p) { panel = panel === p ? "" : p; pintarPanel(); if (panel === "requisitos") hacer(cargarRequisitos); }
+function cambiarPanel(p) { panel = panel === p ? "" : p; pintarPanel(); if (panel === "requisitos") hacer(cargarRequisitos); hacer(() => recordar({panel})); }
+// Desde la barra inferior: muestra las normas afectadas y abre el panel que lo explica.
+function ver(vista, fuente) {
+  $("#mostrar").value = vista; $("#buscar").value = "";
+  if (vista === "vigiladas") return pintarArbol();
+  panel = vista === "revisar" ? "requisitos" : "cambios";
+  const n = vista === "novedades" ? null : E.normas.find(x => vista === "revisar" ? x.revisar : x.errores.length && x.fuente === fuente) || E.normas.find(x => vista === "errores" && x.errores.length);
+  elegir(n?.id || null);
+  if (vista === "revisar") reqVer = "revisar";
+}
 const ACCIONES = {
   consultar: async () => { if (!E.ocupado) { await api("consultar"); await refrescar(); } },
   cambios: () => cambiarPanel("cambios"), requisitos: () => cambiarPanel("requisitos"), propiedades, todas: () => elegir(null),
-  cerrar: () => $("#dialogo").close(),
+  cerrar: () => abandonar(cerrarDialogo),
+  "salir-guardando": async () => { const seguir = alSeguir; if (await guardarBorrador()) seguir(); }, "salir-sin-guardar": () => { borrador = null; alSeguir(); }, "seguir-editando": () => { $("#d-salir").hidden = true; ($("#evidencia") || $("#nota")).focus(); },
+  ver: (v, fuente) => ver(v, fuente), "ver-todas": () => { $("#mostrar").value = $("#buscar").value = ""; pintarArbol(); },
+  avisos: k => dialogo(k + ": avisos", `<p>La consulta ha terminado, pero conviene que sepas esto:</p><ul>${(E.consulta.fuentes[k]?.avisos || []).map(a => `<li>${enc(a)}</li>`).join("")}</ul>`),
+  columnas: verColumnas,
+  "aplicar-columnas": async () => { ocultas = new Set([...document.querySelectorAll(".columnas input:not(:checked)")].map(x => x.value)); if (ocultas.has(orden)) orden = ""; $("#dialogo").close(); pintarArbol(); await recordar({ocultas: [...ocultas], orden, sentido}); },
   leidos: async () => { await api("leer", {ids: E.cambios.filter(c => !c.leido && (!sel || c.norma === sel)).map(c => c.id), leido: true}); await refrescar(); },
   "no-leido": async v => { await api("leer", {ids: [Number(v)], leido: false}); $("#dialogo").close(); await refrescar(); },
-  "guardar-nota": async () => { await api("nota", {id: sel, nota: $("#nota").value}); $("#dialogo").close(); await refrescar(); },
-  "guardar-requisito": async () => {
-    await api("evaluar", {id: R.norma, req: reqAbierto.req, valor: $("#valor").value, nota: $("#evidencia").value, huella: reqAbierto.huella});
-    $("#dialogo").close(); const alto = $("#abajo").scrollTop; await cargarRequisitos(); $("#abajo").scrollTop = alto; await refrescar();
-  },
+  "guardar-nota": async () => { if (await guardarBorrador()) cerrarDialogo(); },
+  "guardar-requisito": async () => { if (await guardarBorrador()) cerrarDialogo(); },
+  "guardar-siguiente": async () => { if (await guardarBorrador()) { const v = vecino(1); if (v) verRequisito(v, true); else cerrarDialogo(); } },
+  requisito: paso => abandonar(() => { const v = vecino(Number(paso)); if (v) verRequisito(v, true); }),
   "exportar-requisitos": () => exportar("requisitos", sel), exportar: v => exportar(v),
   vigilar: () => vigilarRamas([sel], !norma(sel).vigilar), "vigilar-una": () => vigilar([sel], !norma(sel).vigilar),
   "vigilar-vistas": () => vigilar(filas.filter(f => !f.contexto).map(f => f.n.id), true), "quitar-vistas": () => vigilar(filas.filter(f => !f.contexto).map(f => f.n.id), false),
@@ -317,7 +394,7 @@ const ACCIONES = {
   arbol: () => { orden = ""; pintarArbol(); }, expandir: () => { plegadas.clear(); orden = ""; pintarArbol(); },
   contraer: () => { E.normas.forEach(n => plegadas.add(n.id)); orden = ""; pintarArbol(); },
   colores: () => dialogo("Colores", '<ul class="leyenda"><li class="c-nuevo">Tiene cambios sin leer</li><li class="c-error">Alguna fuente ha dado error</li><li class="c-revisar">Tiene requisitos evaluados cuyo texto ha cambiado</li><li class="c-vigilada">Vigilada</li><li class="c-inactiva">Sin vigilar</li></ul><p><span class="icono ley"></span>Norma jurídica &nbsp; <span class="icono guia"></span>Guía, estándar u organismo</p>'),
-  acerca: () => dialogo("Acerca de LexMon", "<p><b>LexMon</b>, de <i>lex</i> y <i>monitor</i>: como un monitor de procesos, pero para normas.</p><p>Avisa de los cambios en las normas que elijas. Ayuda a detectarlos; no decide si una norma te aplica ni sustituye la revisión jurídica.</p><p>Que no haya avisos no acredita que no haya cambios.</p><p>Basado en datos de la Agencia Estatal Boletín Oficial del Estado y de la Unión Europea. Los marcos de la biblioteca proceden de CISO Assistant, de intuitem. Los textos consolidados son informativos. La escala N, P, L y F es una adaptación de ISO/IEC 33020; usarla no implica conformidad con ella.</p><p>Atajos: flechas para moverse, Espacio para vigilar, Intro para Propiedades, F5 para consultar.</p>"),
+  acerca: () => dialogo("Acerca de LexMon", "<p><b>LexMon</b>, de <i>lex</i> y <i>monitor</i>: como un monitor de procesos, pero para normas.</p><p>Avisa de los cambios en las normas que elijas. Ayuda a detectarlos; no decide si una norma te aplica ni sustituye la revisión jurídica.</p><p>Que no haya avisos no acredita que no haya cambios.</p><p>Basado en datos de la Agencia Estatal Boletín Oficial del Estado y de la Unión Europea. Los marcos de la biblioteca proceden de CISO Assistant, de intuitem. Los textos consolidados son informativos. La escala N, P, L y F es una adaptación de ISO/IEC 33020; usarla no implica conformidad con ella.</p><p>Atajos: flechas para moverse, Espacio para vigilar, Intro para Propiedades, F5 para consultar. En la ficha de un requisito, Ctrl+Intro guarda y pasa al siguiente.</p>"),
   salir: async () => { await api("salir"); cerrado = true; clearTimeout(espera); document.body.innerHTML = '<p class="fin">LexMon se ha cerrado. Ya puedes cerrar esta pestaña.</p>'; },
 };
 
@@ -329,7 +406,7 @@ const MENUS = {
   archivo: () => [["Consultar ahora", "consultar", E.ocupado || !E.normas.some(n => n.vigilar), "F5"], null, ["Exportar cambios (CSV)", "exportar:cambios"], ["Exportar normas (CSV)", "exportar:normas"],
     ["Exportar requisitos vigilados (CSV)", "exportar:requisitos"], ["Exportar informe (HTML)", "exportar:html"], ["Exportar todo (JSON)", "exportar:json"], null, ["Salir", "salir"]],
   ver: () => [[(panel === "cambios" ? "✓ " : "") + "Panel de cambios", "cambios"], [(panel === "requisitos" ? "✓ " : "") + "Panel de requisitos", "requisitos"], null,
-    [(orden ? "" : "✓ ") + "Árbol", "arbol"], ["Expandir todo", "expandir"], ["Contraer todo", "contraer"]],
+    [(orden ? "" : "✓ ") + "Árbol", "arbol"], ["Expandir todo", "expandir"], ["Contraer todo", "contraer"], null, ["Columnas…", "columnas"]],
   filtro: () => [["Según mi organización…", "contexto"], [(E.paises.length ? "✓ " : "") + "Por países…", "paises"], [($("#mostrar").value === "sugeridas" ? "✓ " : "") + "Ver solo las sugeridas", "ver-sugeridas", !E.contexto.length], null, ["Quitar filtros", "quitar-filtros", !$("#mostrar").value && !$("#buscar").value && !E.paises.length]],
   norma: () => [...deNorma(), null, ["Biblioteca de marcos…", "biblioteca"], null, ["Vigilar todas las que se ven", "vigilar-vistas"], ["Quitar todas las que se ven", "quitar-vistas"]],
   ayuda: () => [["Colores", "colores"], ["Acerca de LexMon", "acerca"]],
@@ -356,7 +433,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-menu]"), a = e.target.closest("[data-a]");
   if (b) { if (menuAbierto === b.dataset.menu) cerrarMenu(true); else abrirBarra(b); return; }
   if (a?.closest("#menu")) cerrarMenu(true); else cerrarMenu();
-  if (a && !a.disabled) { const [k, v] = a.dataset.a.split(":"); hacer(async () => ACCIONES[k](v ?? a.dataset.v)); }
+  if (a && !a.disabled) { const [k, v] = a.dataset.a.split(":"); hacer(async () => ACCIONES[k](v ?? a.dataset.v, a.dataset.v)); }
 });
 $("#menus").addEventListener("mouseover", e => { const b = e.target.closest("[data-menu]"); if (b && menuAbierto && menuAbierto !== b.dataset.menu && menuAbierto !== "contexto") abrirBarra(b); });
 $("#menu").addEventListener("keydown", e => {
@@ -372,8 +449,9 @@ $("#cabecera").addEventListener("click", e => {
   // Como en Process Explorer: ascendente, descendente y vuelta al árbol.
   const inicial = ["sin_leer", "revisar", "comprobada", "nivel"].includes(k) ? -1 : 1;
   if (orden !== k) { orden = k; sentido = inicial; } else if (sentido === inicial) sentido = -inicial; else orden = "";
-  pintarArbol();
+  pintarArbol(); hacer(() => recordar({orden, sentido}));
 });
+$("#cabecera").addEventListener("contextmenu", e => { e.preventDefault(); verColumnas(); });
 const plegar = (id, si) => { if (si) plegadas.add(id); else plegadas.delete(id); pintarArbol(); };
 $("#normas").addEventListener("click", e => {
   const casilla = e.target.closest("[data-casilla]"), signo = e.target.closest("[data-plegar]"), fila = e.target.closest("[data-id]");
@@ -399,8 +477,16 @@ $("#arriba").addEventListener("keydown", e => {
 $("#abajo").addEventListener("click", e => {
   const c = e.target.closest("[data-cambio]"), r = e.target.closest("[data-req]");
   if (e.target.closest("[data-a]")) return;
-  if (c) verCambio(Number(c.dataset.cambio)); else if (r) verRequisito(r.dataset.req);
+  if (e.target.matches("select")) return;
+  if (e.target.matches("button[data-grado]")) cambiarGrado(e.target); else if (c) verCambio(Number(c.dataset.cambio)); else if (r) verRequisito(r.dataset.req);
 });
+// Escape pasa por la misma pregunta que Cerrar. «cancel» cubre el gesto de cierre que no llega como tecla.
+$("#dialogo").addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); if (!$("#d-salir").hidden) ACCIONES["seguir-editando"](); else ACCIONES.cerrar(); }
+  else if (e.key === "Enter" && e.ctrlKey && $("#valor")) { e.preventDefault(); hacer(ACCIONES[$('[data-a="guardar-siguiente"]') ? "guardar-siguiente" : "guardar-requisito"]); }
+});
+$("#dialogo").addEventListener("cancel", e => { e.preventDefault(); ACCIONES.cerrar(); });
+addEventListener("beforeunload", e => { if (sinGuardar()) e.preventDefault(); });
 $("#abajo").addEventListener("input", e => {
   if (e.target.id === "req-buscar") reqFiltro = e.target.value; else if (e.target.id === "req-ver") reqVer = e.target.value; else return;
   pintarListaRequisitos();
@@ -413,14 +499,27 @@ $("#dialogo").addEventListener("input", e => {
   else if (e.target.checked && e.target.closest(".paises") && PAISES.find(p => p[0] === e.target.value)[2] === "Unión Europea") $('.paises input[value="UE"]').checked = true;
 });
 $("#buscar").addEventListener("input", pintarArbol);
-$("#mostrar").addEventListener("input", e => { if (e.target.value === "sugeridas" && !E.contexto.length) { e.target.value = ""; verContexto(); } pintarArbol(); });
+$("#mostrar").addEventListener("input", e => { if (e.target.value === "sugeridas" && !E.contexto.length) { e.target.value = ""; verContexto(); } else if (VISTAS.includes(e.target.value)) hacer(() => recordar({ver: e.target.value})); pintarArbol(); });
 document.addEventListener("keydown", e => { if (e.key === "F5" && !e.ctrlKey) { e.preventDefault(); if (E && !$("#dialogo").open && !$("#consultar").disabled) hacer(ACCIONES.consultar); } });
 const repartir = y => { const m = $("main").getBoundingClientRect(); $("#abajo").style.flex = "0 0 " + Math.max(90, Math.min(m.height - 110, m.bottom - y)) + "px"; };
 $("#divisor").addEventListener("pointerdown", e => { e.target.setPointerCapture(e.pointerId); e.preventDefault(); });
 $("#divisor").addEventListener("pointermove", e => { if (e.target.hasPointerCapture(e.pointerId)) repartir(e.clientY); });
+const recordarAlto = () => hacer(() => recordar({alto: Math.round(100 * $("#abajo").offsetHeight / $("main").offsetHeight)}));
+$("#divisor").addEventListener("pointerup", recordarAlto); $("#divisor").addEventListener("keyup", e => { if (["ArrowUp", "ArrowDown"].includes(e.key)) recordarAlto(); });
 $("#divisor").addEventListener("keydown", e => { if (["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); repartir($("#abajo").getBoundingClientRect().top + (e.key === "ArrowUp" ? -24 : 24)); } });
+async function restaurar() {
+  pref = await api("preferencias");
+  const claves = [...COLUMNAS.map(x => x[0]), "nivel"];
+  if (Array.isArray(pref.ocultas)) ocultas = new Set(pref.ocultas.filter(k => k !== "nombre" && claves.includes(k)));
+  if (claves.includes(pref.orden) && !ocultas.has(pref.orden)) { orden = pref.orden; sentido = pref.sentido === -1 ? -1 : 1; }
+  if (["", "cambios", "requisitos"].includes(pref.panel)) panel = pref.panel;
+  if (pref.alto >= 10 && pref.alto <= 90) $("#abajo").style.flex = "0 0 " + pref.alto + "%";
+}
 hacer(async () => {
-  await refrescar(); pintarPanel(); $("#arriba").focus();
+  await restaurar(); await refrescar();
+  // Si ya vigilas algo, se abre por ahí; si no, por el catálogo completo.
+  const vista = pref.ver ?? "vigiladas", hay = {vigiladas: E.normas.some(n => n.vigilar), sugeridas: E.contexto.length}[vista];
+  $("#mostrar").value = hay ? vista : ""; pintarArbol(); pintarPanel(); $("#arriba").focus();
   // Al abrir se consulta si hay normas vigiladas sin datos o con error, o si hoy aún no se ha consultado.
   const vigiladas = E.normas.filter(n => n.vigilar);
   if (!E.ocupado && vigiladas.length && (vigiladas.some(n => !n.comprobada || n.errores.length) || !E.consulta || E.consulta.error || new Date(E.consulta.inicio).toDateString() !== new Date().toDateString())) await ACCIONES.consultar();

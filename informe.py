@@ -11,7 +11,7 @@ COL_CAMBIOS = (("Detectado", "visto"), ("Norma", "norma"), ("Tipo", "tipo"), ("T
                ("Detalle", "detalle"), ("Enlace", "url"), ("Leído", "leido"),
                ("Anterior a la vigilancia", "previo"))
 COL_NORMAS = (("Vigilada", "vigilar"), ("Norma", "nombre"), ("Referencia", "referencia"), ("Área", "area"), ("Fuente", "fuente"),
-              ("Situación", "situacion"), ("Última comprobación correcta", "comprobada"), ("Sin leer", "sin_leer"), ("Requisitos por revisar", "revisar"), ("Errores", "errores"),
+              ("Situación", "situacion"), ("Última comprobación correcta", "comprobada"), ("Sin leer", "sin_leer"), ("Requisitos evaluados", "evaluados"), ("Requisitos en total", "requisitos"), ("Requisitos por revisar", "revisar"), ("Errores", "errores"),
               ("Nota", "nota"), ("Enlace", "url"))
 
 GRADOS = {"": "Sin evaluar", "NA": "No aplica", "N": "N · No alcanzado", "P": "P · Parcialmente alcanzado",

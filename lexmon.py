@@ -42,6 +42,8 @@ def atender(motor, accion, x):
         return dict(nombre=nombre, tipo=tipo, contenido=contenido)
     if accion == "requisitos":
         return motor.requisitos(x["id"])
+    if accion == "preferencias":
+        return motor.preferencias(x.get("valor"))
     if accion == "descargar-marco":
         return motor.descargar_marco(x["archivo"])
     if accion == "evaluar":

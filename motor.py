@@ -90,6 +90,7 @@ class Motor:
                        " texto TEXT NOT NULL, valor TEXT NOT NULL, nota TEXT NOT NULL, fecha TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS marcos(archivo TEXT PRIMARY KEY, huella TEXT NOT NULL, fecha TEXT NOT NULL,"
                        " ficha TEXT NOT NULL, lista TEXT NOT NULL)")
+        self._contar_pendientes()
 
     @contextmanager
     def db(self):
@@ -145,6 +146,15 @@ class Motor:
         with self.db() as db:
             self._guardar_estado(db, {"paises": paises})
 
+    def preferencias(self, valor=None):
+        """Aspecto de la ventana: panel, orden y columnas. Se guarda aquí porque el puerto cambia en cada arranque."""
+        if valor is not None:
+            if not isinstance(valor, dict) or len(dump(valor)) > 2000:
+                raise ValueError("Preferencias no válidas.")
+            with self.db() as db:
+                self._guardar_estado(db, {"ventana": valor})
+        return self.leer("ventana") or {}
+
     def descargar_marco(self, archivo):
         try:
             texto, sha = f.marco_texto(archivo, self.get)
@@ -176,7 +186,7 @@ class Motor:
             db.execute("DELETE FROM marcos WHERE archivo=?", (id_[2:],))
             db.execute("DELETE FROM normas WHERE id=?", (id_,))
             db.execute("DELETE FROM cambios WHERE norma=?", (id_,))
-            db.executemany("DELETE FROM estado WHERE clave=?", [(k + id_,) for k in ("marco:", "norma:", "revisar:")])
+            db.executemany("DELETE FROM estado WHERE clave=?", [(k + id_,) for k in ("marco:", "norma:", "revisar:", "evaluados:")])
 
     def marcar_leidos(self, ids, leido):
         with self.db() as db:
@@ -195,6 +205,7 @@ class Motor:
             controles = {r[0][6:]: json.loads(r[1]) for r in db.execute("SELECT clave,valor FROM estado WHERE clave LIKE 'norma:%'")}
             consulta = db.execute("SELECT valor FROM estado WHERE clave='consulta'").fetchone()
             revisar = {r[0][8:]: json.loads(r[1]) for r in db.execute("SELECT clave,valor FROM estado WHERE clave LIKE 'revisar:%'")}
+            evaluados = {r[0][10:]: json.loads(r[1]) for r in db.execute("SELECT clave,valor FROM estado WHERE clave LIKE 'evaluados:%'")}
             cambios = [dict(json.loads(r[4]), id=r[0], norma=r[1], visto=r[2], leido=bool(r[3]))
                        for r in db.execute("SELECT id,norma,visto,leido,contenido FROM cambios ORDER BY visto DESC, id DESC")]
         sin_leer = {}
@@ -216,7 +227,8 @@ class Motor:
             normas.append(dict({k: n[k] for k in ("id", "nombre", "referencia", "oficial", "area", "ambito", "apartado", "url", "padre", "relacion", "pais")},
                                fuente=f.NOMBRES.get(n["fuente"], ""), vigilar=bool(vigilar), nota=nota, situacion=situacion,
                                comprobada=control.get("comprobada"), errores=control.get("errores", []) if vigilar else [],
-                               sin_leer=sin_leer.get(n["id"], 0), revisar=revisar.get(n["id"], 0)))
+                               sin_leer=sin_leer.get(n["id"], 0), revisar=revisar.get(n["id"], 0),
+                               **dict(zip(("evaluados", "requisitos"), evaluados.get(n["id"], (0, 0))))))
             if n["id"] in marcos:
                 x = marcos[n["id"]]
                 normas[-1]["marco"] = dict({k: x[k] for k in ("archivo", "version", "proveedor", "derechos", "idioma", "fecha")},
@@ -272,6 +284,7 @@ class Motor:
             raise ValueError("No se ha podido descargar: " + f.motivo(e)) from e
         with self.db() as db:
             db.execute("INSERT OR IGNORE INTO estado VALUES(?,?)", ("texto:" + n["oficial"], dump(texto)))
+        self._contar_revisiones(id_)
 
     def evaluar(self, id_, req, valor, nota, version):
         if valor not in VALORES or not isinstance(nota, str) or len(nota) > 4000:
@@ -287,9 +300,18 @@ class Motor:
     def _contar_revisiones(self, id_):
         if id_ not in self.normas():
             return  # Un marco quitado durante la consulta.
-        total = sum(r["revisar"] for r in self.requisitos(id_)["lista"])
+        lista = self.requisitos(id_)["lista"]
         with self.db() as db:
-            self._guardar_estado(db, {"revisar:" + id_: total})
+            self._guardar_estado(db, {"revisar:" + id_: sum(r["revisar"] for r in lista), "evaluados:" + id_: [sum(bool(r["valor"]) for r in lista), len(lista)]})
+
+    def _contar_pendientes(self):
+        """Cuenta lo ya evaluado en datos guardados por una versión anterior."""
+        with self.db() as db:
+            claves = {r[0] for r in db.execute("SELECT clave FROM estado WHERE clave LIKE 'texto:%' OR clave LIKE 'evaluados:%'")}
+            con_datos = {r[0] for r in db.execute("SELECT DISTINCT norma FROM evaluaciones")}
+        for n in self.normas().values():
+            if "evaluados:" + n["id"] not in claves and (n["fuente"] == "CISO" or n["id"] in con_datos or "texto:" + n["oficial"] in claves):
+                self._contar_revisiones(n["id"])
 
     def listar_requisitos(self, ids=None, solo_evaluados=False):
         """Filas para exportar. Sin ids, las normas vigiladas; solo_evaluados incluye también las que ya no se vigilan."""
