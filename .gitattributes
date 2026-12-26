@@ -1,3 +1,7 @@
 * text=auto
 # Los .cmd necesitan CRLF también en el ZIP que genera GitHub.
 *.cmd -text
+# No hacen falta para usar el programa.
+.gitattributes export-ignore
+.gitignore export-ignore
+.github export-ignore

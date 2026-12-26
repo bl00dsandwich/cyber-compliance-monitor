@@ -116,4 +116,4 @@ schtasks /create /tn LexMon /sc daily /st 09:00 /tr "\"C:\Utilidades\LexMon\Actu
 
 ## Licencia
 
-Pendiente de confirmar por el titular. Consulta `LICENSING.md`.
+Apache 2.0. Consulta `LICENSE` y, sobre los contenidos de terceros, `LICENSING.md`.
