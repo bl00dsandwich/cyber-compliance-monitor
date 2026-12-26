@@ -1,0 +1,3 @@
+* text=auto
+# Los .cmd necesitan CRLF también en el ZIP que genera GitHub.
+*.cmd -text

@@ -1,0 +1,119 @@
+# LexMon
+
+*Como un monitor de procesos, pero para normas.*
+
+Avisa de los cambios en las normas que elijas. Sin instalación, sin cuenta y sin enviar datos de tu organización.
+
+## Uso
+
+1. Extrae todo el ZIP y abre `Iniciar.cmd`. Necesita Python 3.10 o posterior, sin paquetes adicionales.
+2. Marca las normas que te afectan. Al marcar o desmarcar una, cambian también las que dependen de ella; para actuar sobre una sola, usa el botón derecho. Con Mayús se marcan varias seguidas.
+   Si no sabes por dónde empezar, usa **Filtro > Según mi organización**.
+3. Pulsa **Consultar ahora**.
+
+La primera consulta guarda la situación actual como referencia y puede mostrar publicaciones de los últimos tres días. Las siguientes muestran lo que ha cambiado. Para cerrar, usa **Archivo > Salir**.
+
+La ventana funciona como un explorador de procesos:
+
+- **Árbol:** cada norma, con su desarrollo y sus guías debajo. La relación es orientativa. Pulsa una columna para ordenar; la tercera pulsación vuelve al árbol.
+- **Colores:** verde, cambios sin leer; rojo, error en la fuente; amarillo, requisitos por revisar; azul, vigilada. Están en Ayuda > Colores.
+- **Panel inferior:** cambios o requisitos de la norma elegida.
+- **Doble clic:** propiedades y nota de la norma.
+- **Teclado:** flechas, Espacio para vigilar, Intro para Propiedades y F5 para consultar.
+
+| Archivo | Para qué sirve |
+|---|---|
+| `Iniciar.cmd` | Abre la aplicación |
+| `Portable.cmd` | Guarda los datos en la carpeta `datos`, junto al programa. Desde entonces la usan todos los `.cmd` |
+| `Actualizar.cmd` | Consulta sin abrir ventanas, para el Programador de tareas |
+| `Diagnostico.cmd` | Comprueba Python y la conexión con cada fuente |
+
+## Qué vigila
+
+| Fuente | Qué compara |
+|---|---|
+| BOE | Diario (secciones I y III), normas que afectan a cada norma y texto consolidado, artículo por artículo |
+| Unión Europea | Modificaciones, derogaciones, correcciones y nuevas versiones consolidadas, según la Oficina de Publicaciones. No compara el texto |
+| NIST | Noticias que citan cada publicación |
+| ENISA, AEPD, EDPB | Todas las noticias nuevas |
+| CCN | Novedades del Portal del ENS, donde se anuncian guías nuevas. No comprueba la versión de cada guía |
+| OWASP ASVS, CIS Controls | Número de versión publicado |
+| Marcos de la biblioteca | Si CISO Assistant publica otra versión del archivo |
+
+ISO, UNE y OWASP SAMM aparecen como **solo enlace**: no se vigilan.
+
+## Filtro según tu organización (opcional)
+
+Describe tu organización en una pantalla y el árbol mostrará solo lo que conviene mirar primero, con el motivo: **Probable**, **Comprobar** o **Guía**. No marca nada por ti: decide norma a norma o pulsa **Vigilar las probables**. Cambiar las respuestas nunca deja de vigilar una norma.
+
+Es orientativo y puede no incluir normas que te afecten. Para ver el catálogo completo, pulsa **Ver todas**. Las respuestas se guardan en tu equipo y se incluyen al exportar todo en JSON.
+
+## Filtro por países
+
+**Filtro > Por países** muestra solo las normas y los marcos de los países que elijas. Se combina con el filtro de tu organización. Al marcar un Estado de la Unión Europea se propone también la normativa europea.
+
+Solo se vigilan en su fuente oficial las leyes de España y de la Unión Europea. De los demás países hay guías y marcos en la biblioteca, no toda su legislación. No incluye sentencias.
+
+## Biblioteca de marcos (opcional)
+
+El botón **Biblioteca** ofrece 259 marcos de controles de 33 países o ámbitos: NIST, ISO 27001, DORA, NIS 2, CIS, ANSSI, BSI y otros. Proceden del proyecto abierto [CISO Assistant](https://github.com/intuitem/ciso-assistant-community), de intuitem. LexMon solo incluye el índice: cada marco se descarga cuando lo pides.
+
+- Al descargarlo, aparece en el árbol, queda vigilado y se evalúa en **Requisitos**. Se usa la traducción al español si el marco la tiene.
+- Si se publica otra versión, recibes un aviso. Con **Norma > Actualizar marco** ves qué requisitos evaluados han cambiado.
+- **Norma > Quitar marco** lo elimina y conserva tus evaluaciones.
+- No son textos oficiales. El proyecto usa la licencia AGPL v3 y cada marco conserva los derechos de su autor: comprueba que puedes usarlo, sobre todo los de ISO, CIS o PCI.
+- El índice no se actualiza solo: los marcos que el proyecto añada llegarán con una nueva edición de LexMon.
+
+## Requisitos (opcional)
+
+Selecciona una norma y pulsa **Requisitos** para anotar cómo la cumples. Cada requisito admite un grado de implantación (N, P, L, F o No aplica) y una nota con evidencias. Si cambia su texto oficial, pasa a **Revisar** y muestra la diferencia; tu evaluación se conserva.
+
+- **BOE:** un requisito por artículo, disposición o anexo, con el texto oficial. Los que no tienen contenido vigente se omiten.
+- **ENS:** además, las medidas del anexo II una a una.
+- **RGPD:** solo los artículos 33 y 34, en resúmenes orientativos sin revisión jurídica. No detecta cambios en su texto.
+- **Marcos de la biblioteca:** todos sus controles evaluables.
+- **Resto:** sin requisitos.
+
+No todos los artículos contienen obligaciones, ni cada uno equivale a una sola. La escala es una adaptación de ISO/IEC 33020 y no implica conformidad con ella. El programa no calcula un porcentaje de cumplimiento.
+
+## Línea de comandos
+
+```
+Actualizar.cmd --csv cambios.csv --html informe.html
+Iniciar.cmd --json todo.json
+```
+
+Opciones: `--actualizar`, `--diagnostico`, `--csv`, `--requisitos`, `--html`, `--json`, `--datos CARPETA`, `--sin-abrir`. Las rutas relativas parten de la carpeta del programa.
+
+Códigos de salida: `0` correcto, `1` error de arranque, `2` alguna fuente con error, `3` ya estaba abierto.
+
+Consulta diaria a las 9:00 (ajusta la ruta):
+
+```
+schtasks /create /tn LexMon /sc daily /st 09:00 /tr "\"C:\Utilidades\LexMon\Actualizar.cmd\""
+```
+
+## Datos y red
+
+- Los datos se guardan en `%LOCALAPPDATA%\LexMon` o en `datos`, si existe esa carpeta. Para desinstalar, borra la carpeta del programa y la de datos.
+- Solo escucha en `127.0.0.1`.
+- Se conecta por HTTPS a `www.boe.es`, `publications.europa.eu`, `csrc.nist.gov`, `www.enisa.europa.eu`, `www.aepd.es`, `www.edpb.europa.eu`, `ens.ccn.cni.es`, `asvs.owasp.org` y `www.cisecurity.org`. Si usas la biblioteca, también a `api.github.com` y `raw.githubusercontent.com`. Usa el proxy del sistema.
+- Las peticiones no incluyen el nombre de la organización, las respuestas del filtro, las notas ni las evaluaciones. Cada fuente sí puede ver qué normas se consultan.
+
+## Límites
+
+- Ayuda a detectar cambios; no decide si una norma te aplica ni sustituye la revisión jurídica.
+- Que no haya avisos no acredita que no haya cambios. Mira la situación de cada norma y de cada fuente al pie de la ventana.
+- «Mismo tema» y «Mención en el título» son coincidencias orientativas.
+- El BOE y la Unión Europea pueden tardar días en actualizar relaciones y textos consolidados.
+- Los artículos muestran la última redacción publicada, que puede no estar aún en vigor. Se indica la fecha.
+- Las páginas de noticias pueden cambiar de formato. En ese caso la fuente aparece con error.
+- Si pasan más de 30 días sin consultar, el diario del BOE solo se revisa en los últimos 30. Se avisa.
+
+## Pruebas
+
+`py -3 -m unittest -v`. No necesitan conexión.
+
+## Licencia
+
+Pendiente de confirmar por el titular. Consulta `LICENSING.md`.
