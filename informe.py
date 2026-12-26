@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+from datetime import date
 from html import escape
 
 ATRIBUCION = ("Basado en datos de la Agencia Estatal Boletín Oficial del Estado (https://www.boe.es) y de la Unión Europea "
@@ -17,7 +18,10 @@ COL_NORMAS = (("Vigilada", "vigilar"), ("Norma", "nombre"), ("Referencia", "refe
 GRADOS = {"": "Sin evaluar", "NA": "No aplica", "N": "N · No alcanzado", "P": "P · Parcialmente alcanzado",
           "L": "L · Ampliamente alcanzado", "F": "F · Totalmente alcanzado"}
 COL_EVALUADOS = (("Norma", "referencia"), ("Requisito", "titulo"), ("Implantación", "grado"), ("Hay que revisarlo", "revisar"),
-                 ("Nota y evidencias", "nota"), ("Evaluado", "fecha"))
+                 ("Nota y evidencias", "nota"), ("Acción", "accion"), ("Responsable", "responsable"), ("Fecha límite", "limite"), ("Acción hecha", "hecha"),
+                 ("Evaluado", "fecha"))
+COL_PENDIENTES = (("Fecha límite", "limite"), ("Vencida", "vencida"), ("Responsable", "responsable"), ("Acción", "accion"), ("Norma", "referencia"),
+                  ("Requisito", "titulo"), ("Implantación", "grado"))
 COL_REQUISITOS = COL_EVALUADOS + (("Localizado en el texto actual", "localizado"), ("Código", "req"), ("Texto", "texto"))
 
 
@@ -71,10 +75,14 @@ def _html(estado, requisitos):
 def exportar(motor, formato, norma=None):
     """Devuelve (nombre de archivo, tipo MIME, contenido)."""
     def filas(**filtro):
-        return [dict(r, grado=GRADOS[r["valor"]]) for r in motor.listar_requisitos(**filtro)]
+        return [dict(r, **r["plan"], grado=GRADOS[r["valor"]]) for r in motor.listar_requisitos(**filtro)]
     if formato == "requisitos":
         nombre = "LexMon_requisitos" + ("_" + norma if norma else "") + ".csv"
         return nombre, "text/csv", _csv(COL_REQUISITOS, filas(ids=[norma] if norma else None))
+    if formato == "pendientes":
+        normas, hoy = motor.normas(), date.today().isoformat()
+        return "LexMon_pendientes.csv", "text/csv", _csv(COL_PENDIENTES, [
+            dict(p, referencia=normas[p["norma"]]["referencia"], grado=GRADOS[p["valor"]], vencida=bool(p["limite"]) and p["limite"] < hoy) for p in motor.pendientes()])
     estado = motor.estado()
     if formato == "cambios":
         return "LexMon_cambios.csv", "text/csv", _csv(COL_CAMBIOS, estado["cambios"])

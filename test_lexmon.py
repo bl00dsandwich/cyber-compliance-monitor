@@ -499,6 +499,46 @@ class Vigilancia(unittest.TestCase):
         self.evaluar("ENS", "a2", "")
         self.assertIsNone(self.requisito("ENS", "a2"))
 
+    def test_plan_de_accion(self):
+        """Pendientes reúne todas las normas por fecha; las hechas salen y cambiar solo el grado no toca el plan."""
+        def plan(accion="", responsable="", limite="", hecha=False):
+            return dict(accion=accion, responsable=responsable, limite=limite, hecha=hecha)
+        def guardar(id_, req, valor, p):
+            self.m.evaluar(id_, req, valor, "", self.requisito(id_, req)["huella"], p)
+        self.m.descargar_requisitos("ENS")
+        self.m.guardar_marco("mi marco", Fuente.sha(b"uno"), self.marco("A", "B"))
+        guardar("ENS", "a1", "P", plan("Aprobar la política", "Ana", "2099-01-01"))
+        guardar("M-mi marco", "c0", "", plan("Sin fecha"))
+        guardar("M-mi marco", "c1", "N", plan(" Comprar ", "Luis", "2020-02-29"))
+        self.assertEqual([(p["norma"], p["req"], p["accion"]) for p in self.m.estado()["pendientes"]],
+                         [("M-mi marco", "c1", "Comprar"), ("ENS", "a1", "Aprobar la política"), ("M-mi marco", "c0", "Sin fecha")])
+        self.evaluar("ENS", "a1", "L")
+        self.assertEqual((self.requisito("ENS", "a1")["plan"], self.m.pendientes()[1]["valor"]), (plan("Aprobar la política", "Ana", "2099-01-01"), "L"))
+        lineas = informe.exportar(self.m, "pendientes")[2].splitlines()
+        self.assertEqual((len(lineas), lineas[1][:19]), (4, "2020-02-29;Sí;Luis;"))
+        self.assertIn(";No;Ana;", lineas[2])
+        self.assertIn("Aprobar la política", informe.exportar(self.m, "requisitos", "ENS")[2])
+        self.assertIn("Sin fecha", informe.exportar(self.m, "html")[2])
+        guardar("M-mi marco", "c1", "F", plan("Comprar", "Luis", "2020-02-29", True))
+        guardar("M-mi marco", "c0", "", plan())
+        self.assertEqual([p["req"] for p in self.m.pendientes()], ["a1"])
+        self.assertTrue(self.requisito("M-mi marco", "c1")["plan"]["hecha"])
+        self.assertEqual(self.requisito("M-mi marco", "c0")["plan"], plan())
+        guardar("M-mi marco", "c0", "", plan("Otra"))
+        self.m.quitar_marco("M-mi marco")
+        self.assertEqual([p["req"] for p in self.m.pendientes()], ["a1"])
+        self.m.guardar_marco("mi marco", Fuente.sha(b"dos"), self.marco("A2"))
+        self.assertEqual([p["req"] for p in self.m.pendientes()], ["a1", "c0"])
+        self.assertFalse(self.requisito("M-mi marco", "c1")["localizado"])
+
+    def test_plan_no_valido(self):
+        self.m.descargar_requisitos("ENS")
+        bueno = dict(accion="x", responsable="", limite="", hecha=False)
+        for malo in (dict(limite="2026-02-30"), dict(limite="20260201"), dict(limite="mañana"), dict(accion="x" * 1001), dict(responsable=None), dict(hecha="no")):
+            with self.assertRaises(ValueError):
+                self.m.evaluar("ENS", "a1", "P", "", self.requisito("ENS", "a1")["huella"], dict(bueno, **malo))
+        self.assertEqual((self.m.pendientes(), self.requisito("ENS", "a1")["valor"]), ([], ""))
+
     def test_evaluacion_no_valida(self):
         with self.assertRaises(ValueError):
             self.evaluar("RGPD", "33.1-01", "X")

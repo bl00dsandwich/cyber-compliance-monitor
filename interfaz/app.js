@@ -17,6 +17,9 @@ let pref = {}, ocultas = new Set(["area", "relacion"]);
 const VISTAS = ["", "sugeridas", "vigiladas"], AVISOS = {novedades: "Normas con cambios sin leer", revisar: "Normas con requisitos por revisar", errores: "Normas con error"};
 const cuantos = (n, uno, varios) => n + " " + (n === 1 ? uno : varios);
 const recordar = d => { Object.assign(pref, d); return api("preferencias", {valor: pref}); };
+let penFiltro = "";
+const hoy = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
+const vencida = p => !!p.limite && !p.hecha && p.limite < hoy();
 const plegadas = new Set(), elegidos = new Set(), fallidos = new Map();
 let lote = null;
 const norma = id => E.normas.find(n => n.id === id);
@@ -47,7 +50,7 @@ async function refrescar() {
     E = nuevo; crudo = texto;
     const ideas = E.contexto.length ? sugerir(E.contexto) : {};
     for (const n of E.normas) { n.codigoPais = n.pais; n.pais = NOMBRE_PAIS[n.pais] || n.pais; const s = ideas[n.id]; n.nivel = s?.nivel || 0; n.sugerencia = s ? NIVELES[s.nivel] + ": " + s.motivo : ""; }
-    if (distinto) { pintarArbol(); pintarPie(); if (panel === "cambios") pintarPanel(); }
+    if (distinto) { pintarArbol(); pintarPie(); if (panel === "cambios") pintarPanel(); else if (panel === "pendientes") pintarListaPendientes(); }
     if (acaba) {
       avisar(E.consulta?.error || (E.consulta?.nuevos ? "Cambios nuevos: " + E.consulta.nuevos : "Consulta terminada. No hay cambios nuevos."));
       if (panel === "requisitos") await cargarRequisitos();
@@ -112,6 +115,7 @@ function pintarPie() {
   const c = E.consulta, cuenta = f => E.normas.filter(f).length;
   const ir = (t, n, v) => n ? `<button data-a="ver:${v}" title="Ver estas normas">${t}: ${n}</button>` : `<span>${t}: 0</span>`;
   const partes = [ir("Vigiladas", cuenta(n => n.vigilar), "vigiladas"), ir("Cambios sin leer", E.cambios.filter(x => !x.leido).length, "novedades"), ir("Por revisar", E.normas.reduce((t, n) => t + n.revisar, 0), "revisar"),
+    ...(E.pendientes.length ? [`<button data-a="ver-pendientes" class="${E.pendientes.some(vencida) ? "mal" : ""}" title="Ver las acciones pendientes">Pendientes: ${E.pendientes.length}${E.pendientes.some(vencida) ? ", " + cuantos(E.pendientes.filter(vencida).length, "vencida", "vencidas") : ""}</button>`] : []),
     `<span>${enc(E.ocupado ? "Consultando las fuentes…" : c ? "Última consulta: " + hora(c.fin) : "Sin consultas")}</span>`];
   if (c && !E.ocupado) {
     if (c.error) partes.push(`<span class="mal">${enc(c.error)}</span>`);
@@ -124,8 +128,26 @@ function pintarPie() {
 // --- Panel inferior ---
 function pintarPanel() {
   $("#abajo").hidden = $("#divisor").hidden = !panel;
-  $("#b-cambios").setAttribute("aria-pressed", panel === "cambios"); $("#b-requisitos").setAttribute("aria-pressed", panel === "requisitos");
-  if (panel === "cambios") pintarCambios(); else if (panel === "requisitos") pintarRequisitos();
+  $("#b-cambios").setAttribute("aria-pressed", panel === "cambios"); $("#b-requisitos").setAttribute("aria-pressed", panel === "requisitos"); $("#b-pendientes").setAttribute("aria-pressed", panel === "pendientes");
+  if (panel === "cambios") pintarCambios(); else if (panel === "requisitos") pintarRequisitos(); else if (panel === "pendientes") pintarPendientes();
+}
+// Acciones sin terminar de todas las normas. No depende de la norma seleccionada.
+function pintarPendientes() {
+  $("#abajo").innerHTML = `<div class="titulo"><b>Pendientes de todas las normas</b><span id="pen-cuenta"></span><input id="pen-buscar" type="search" placeholder="Responsable, acción, norma…" aria-label="Buscar pendiente" value="${enc(penFiltro)}"><button data-a="exportar:pendientes">Exportar CSV</button></div><div id="pen-lista"></div>`;
+  pintarListaPendientes();
+}
+const pendientesVistos = () => { const q = llano(penFiltro); return E.pendientes.filter(p => llano([p.responsable, p.accion, p.titulo, norma(p.norma)?.nombre, norma(p.norma)?.referencia].join(" ")).includes(q)); };
+function pintarListaPendientes() {
+  const v = pendientesVistos(), tarde = v.filter(vencida).length;
+  $("#pen-cuenta").textContent = cuantos(v.length, "acción", "acciones") + (tarde ? ", " + cuantos(tarde, "vencida", "vencidas") : "");
+  $("#pen-lista").innerHTML = v.length ? `<table><thead><tr><th>Acción</th><th>Responsable</th><th>Fecha límite</th><th>Norma</th><th>Requisito</th><th>Implantación</th></tr></thead><tbody>${v.map(p =>
+    `<tr data-pendiente="${enc(JSON.stringify([p.norma, p.req]))}" class="${vencida(p) ? "c-error" : ""}"><td><button class="abrir">${enc(p.accion || "Sin describir")}</button></td><td>${enc(p.responsable || "Sin asignar")}</td><td>${p.limite ? dia(p.limite) + (vencida(p) ? " · vencida" : "") : "Sin fecha"}</td><td>${enc(norma(p.norma)?.referencia)}</td><td class="sugerencia" title="${enc(p.titulo)}">${enc(p.titulo)}</td><td>${enc(GRADOS[p.valor])}</td></tr>`).join("")}</tbody></table>`
+    : `<p>${E.pendientes.length ? "Ninguna acción coincide." : "No hay acciones pendientes. Se añaden en la ficha de cada requisito, en Plan de acción."}</p>`;
+}
+// Abre la ficha sin salir de Pendientes. Anterior y Siguiente recorren las acciones de la misma norma.
+async function abrirPendiente(id, req) {
+  const d = await api("requisitos", {id}); if (!d.lista.some(r => r.req === req)) throw Error("No se puede abrir: vuelve a descargar los requisitos de esta norma.");
+  R = d; cola = pendientesVistos().filter(p => p.norma === id).map(p => p.req); verRequisito(req, true);
 }
 function pintarCambios() {
   const n = sel && norma(sel), lista = E.cambios.filter(c => !n || c.norma === sel), sin = lista.filter(c => !c.leido).length, alto = $("#abajo").scrollTop;
@@ -136,11 +158,10 @@ function pintarCambios() {
    + (!n && !E.contexto.length && !E.normas.some(x => x.vigilar) ? '<p>¿No sabes por dónde empezar? <button data-a="contexto" class="boton">Filtrar según mi organización</button></p>' : ""));
   $("#abajo").scrollTop = alto;
 }
-async function cargarRequisitos() {
-  const id = sel;
+async function cargarRequisitos(id = sel) {
   if (!id) { R = null; return pintarPanel(); }
   const d = await api("requisitos", {id});
-  if (sel === id) { R = d; pintarPanel(); }
+  if (sel === id || $("#dialogo").open) { R = d; if (panel === "requisitos") pintarPanel(); }
 }
 function pintarRequisitos() {
   const caja = $("#abajo"), n = sel && norma(sel);
@@ -159,11 +180,12 @@ function ofertaRequisitos(n) {
   return norma("M-" + b[0]) ? `<p><button data-a="ver-controles" class="boton">Ver los controles descargados: ${enc(b[1])}</button></p>`
     : `<p><button data-a="bajar-controles" class="boton">Descargar ${b[5]} controles de la biblioteca</button> ${enc(b[1])}, en ${enc((IDIOMAS[b[4]] || b[4]).toLowerCase())}. Texto no oficial. Derechos: ${enc(b[6] || "sin indicar")}</p>`;
 }
-const requisitosVistos = () => { const q = llano(reqFiltro); return R.lista.filter(r => (!reqVer || (reqVer === "revisar" ? r.revisar : r.valor === reqVer.slice(1))) && llano(r.titulo + " " + r.texto + " " + r.nota).includes(q)); };
+const resumenPlan = p => [p.hecha ? "Hecha" : p.limite ? dia(p.limite) + (vencida(p) ? " · vencida" : "") : "", p.responsable || p.accion].filter(Boolean).join(" · ");
+const requisitosVistos = () => { const q = llano(reqFiltro); return R.lista.filter(r => (!reqVer || (reqVer === "revisar" ? r.revisar : r.valor === reqVer.slice(1))) && llano([r.titulo, r.texto, r.nota, r.plan.accion, r.plan.responsable].join(" ")).includes(q)); };
 function pintarListaRequisitos() {
   const v = requisitosVistos();
-  $("#req-lista").innerHTML = v.length ? `<table><thead><tr><th>Requisito</th><th>Implantación</th><th>Situación</th><th>Nota y evidencias</th><th>Evaluado</th></tr></thead><tbody>${v.map(r =>
-    `<tr data-req="${enc(r.req)}" class="${r.revisar ? "c-revisar" : r.valor ? "c-vigilada" : ""}"><td><button class="abrir">${enc(r.titulo)}</button></td><td><button class="grado" data-grado title="Cambiar el grado">${enc(GRADOS[r.valor])}</button></td><td>${!r.localizado ? "No localizado" : r.revisar ? "Revisar: texto cambiado" : ""}</td><td>${enc(r.nota.length > 90 ? r.nota.slice(0, 90) + "…" : r.nota)}</td><td>${hora(r.fecha)}</td></tr>`).join("")}</tbody></table>` : "<p>Ningún requisito coincide.</p>";
+  $("#req-lista").innerHTML = v.length ? `<table><thead><tr><th>Requisito</th><th>Implantación</th><th>Situación</th><th>Plan</th><th>Nota y evidencias</th><th>Evaluado</th></tr></thead><tbody>${v.map(r =>
+    `<tr data-req="${enc(r.req)}" class="${r.revisar ? "c-revisar" : r.valor ? "c-vigilada" : ""}"><td><button class="abrir">${enc(r.titulo)}</button></td><td><button class="grado" data-grado title="Cambiar el grado">${enc(GRADOS[r.valor])}</button></td><td>${!r.localizado ? "No localizado" : r.revisar ? "Revisar: texto cambiado" : ""}</td><td class="sugerencia ${vencida(r.plan) ? "mal" : ""}" title="${enc(r.plan.accion)}">${enc(resumenPlan(r.plan))}</td><td>${enc(r.nota.length > 90 ? r.nota.slice(0, 90) + "…" : r.nota)}</td><td>${hora(r.fecha)}</td></tr>`).join("")}</tbody></table>` : "<p>Ningún requisito coincide.</p>";
 }
 
 // --- Diálogos ---
@@ -279,8 +301,10 @@ async function traerMarco(archivo) {
 // La cola es la lista visible al abrir: así «Siguiente» no salta aunque el filtro deje de mostrar lo ya evaluado.
 let reqAbierto = null, cola = [];
 const vecino = paso => { for (let i = cola.indexOf(reqAbierto.req) + paso; cola[i]; i += paso) if (R.lista.some(r => r.req === cola[i])) return cola[i]; return null; };
-const evaluarRequisito = (id, r, valor, nota) => api("evaluar", {id, req: r.req, valor, nota, huella: r.huella});
-async function recargarRequisitos() { const alto = $("#abajo").scrollTop; await cargarRequisitos(); $("#abajo").scrollTop = alto; await refrescar(); }
+const evaluarRequisito = (id, r, valor, nota, plan) => api("evaluar", {id, req: r.req, valor, nota, huella: r.huella, ...(plan ? {plan} : {})});
+const leerPlan = () => ({accion: $("#p-accion").value.trim(), responsable: $("#p-responsable").value.trim(), limite: $("#p-limite").value, hecha: $("#p-hecha").checked});
+const hayPlan = p => !!(p.accion || p.responsable || p.limite);
+async function recargarRequisitos() { const alto = $("#abajo").scrollTop; await cargarRequisitos(R.norma); $("#abajo").scrollTop = alto; await refrescar(); }
 const RELACION = {"=": "Equivalente", "<": "Este está incluido en el otro", ">": "Este abarca el otro", "~": "Coincide en parte"};
 const nombreMarco = a => norma("M-" + a)?.nombre || BIBLIOTECA.find(b => b[0] === a)[1];
 // Otros marcos con tabla publicada: {marco: [tablas]}.
@@ -288,7 +312,8 @@ const tablasDe = a => { const m = new Map(); for (const e of EQUIVALENCIAS) if (
 let bajandoTablas = false;
 async function cargarSimilares() {
   const n = norma(R.norma), r = reqAbierto, sigue = () => $("#similares") && reqAbierto === r;
-  if (!n.marco) { $("#similares").innerHTML = "<p>Solo se muestran entre marcos de la biblioteca. Esta norma no tiene equivalencias publicadas.</p>"; return; }
+  if (!n.marco) { $("#similares").innerHTML = n.id === "ENS" ? `<p>LexMon no incluye equivalencias para el ENS. El CCN publica su correspondencia con ISO 27001 en la guía CCN-STIC 825: ${enlace("https://www.ccn-cert.cni.es/es/guias-de-acceso-publico-ccn-stic/series-ccn-stic/800-guia-esquema-nacional-de-seguridad.html", "guías del CCN")}.</p>`
+    : "<p>Solo se muestran entre marcos de la biblioteca.</p>"; return; }
   const todas = tablasDe(n.marco.archivo);
   if (!todas.size) { $("#similares").innerHTML = "<p>CISO Assistant no publica equivalencias para este marco.</p>"; return; }
   const d = await api("similares", {id: n.id, req: r.req}); if (!sigue()) return;
@@ -320,7 +345,7 @@ async function bajarTablas() {
 let camino = [];
 async function irARequisito(id, req) {
   if (!norma(id)) throw Error("Ese marco ya no está descargado.");
-  panel = "requisitos"; elegir(id); await cargarRequisitos();
+  if (panel === "requisitos") { elegir(id); await cargarRequisitos(); } else { reqFiltro = reqVer = ""; R = await api("requisitos", {id}); }
   if (R?.norma !== id || !R.lista.some(r => r.req === req)) { cerrarDialogo(); throw Error("Ese requisito ya no está en el marco."); }
   verRequisito(req, false, true);
 }
@@ -331,13 +356,19 @@ function verRequisito(req, seguir, enCamino) {
   const antes = vecino(-1), despues = vecino(1);
   dialogo(r.titulo, (!r.localizado ? '<p class="ojo">No se localiza en el texto actual. Se conserva tu evaluación; para retirarla, elige «Sin evaluar» y borra la nota.</p>' : r.revisar ? '<p class="ojo">El texto ha cambiado desde tu evaluación. Revísala y guárdala de nuevo.</p>' : "")
     + `<div class="evaluar"><label>Implantación<select id="valor">${Object.entries(GRADOS).map(([k, t]) => `<option value="${k}" ${k === r.valor ? "selected" : ""}>${enc(t)}</option>`).join("")}</select></label>
-    <label>Nota y evidencias<textarea id="evidencia" maxlength="4000" rows="3" placeholder="Responsable, documento, ubicación…">${enc(r.nota)}</textarea></label></div>`
+    <label>Nota y evidencias<textarea id="evidencia" maxlength="4000" rows="3" placeholder="Documento, ubicación…">${enc(r.nota)}</textarea></label></div>
+    <h3>Plan de acción</h3><div class="plan"><label class="crece">Acción<input id="p-accion" maxlength="1000" placeholder="Qué hay que hacer" value="${enc(r.plan.accion)}"></label>
+    <label>Responsable<input id="p-responsable" maxlength="200" list="p-personas" value="${enc(r.plan.responsable)}"></label><datalist id="p-personas">${[...new Set(E.pendientes.map(p => p.responsable).filter(Boolean))].sort().map(p => `<option value="${enc(p)}">`).join("")}</datalist>
+    <label>Fecha límite<input id="p-limite" type="date" min="2000-01-01" max="2099-12-31" value="${enc(r.plan.limite)}"></label><label class="hecha"><input id="p-hecha" type="checkbox" ${r.plan.hecha ? "checked" : ""}>Hecha</label></div>`
     + (r.diferencias ? "<h3>Qué ha cambiado</h3>" + diferencias({...r.diferencias, cambios: r.diferencias.cambios.map(c => ({...c, apartado: "Texto"}))}) : "")
     + `<h3>Texto${diaBoe(r.vigencia) ? ` <small>en vigor desde ${diaBoe(r.vigencia)}</small>` : ""}</h3><div class="texto">${enc(r.texto)}</div><h3>Similares en otros marcos</h3><div id="similares"><p>Buscando…</p></div>`, `<span class="izquierda">${camino.length ? `<button data-a="volver" title="${enc(camino.at(-1).titulo)}">‹ Volver a ${enc(norma(camino.at(-1).id)?.referencia || "el anterior")}</button>` : ""}<button data-a="requisito" data-v="-1" ${antes ? "" : "disabled"}>‹ Anterior</button><button data-a="requisito" data-v="1" ${despues ? "" : "disabled"}>Siguiente ›</button><span>${cola.indexOf(r.req) + 1} de ${cola.length}</span></span>
     <button data-a="guardar-requisito" class="${despues ? "" : "principal"}">Guardar</button>${despues ? '<button data-a="guardar-siguiente" class="principal" title="Ctrl+Intro">Guardar y siguiente</button>' : ""}`, "ficha");
-  borrador = {cambiado: () => $("#valor").value !== r.valor || $("#evidencia").value.trim() !== r.nota, guardar: async () => {
-    const valor = $("#valor").value, nota = $("#evidencia").value;
-    if (valor || nota.trim() || r.valor || r.nota || r.revisar) { await evaluarRequisito(suNorma, r, valor, nota); await recargarRequisitos(); }
+  const mismoPlan = p => ["accion", "responsable", "limite", "hecha"].every(k => p[k] === r.plan[k]);
+  borrador = {cambiado: () => $("#valor").value !== r.valor || $("#evidencia").value.trim() !== r.nota || !mismoPlan(leerPlan()) || $("#p-limite").validity.badInput, guardar: async () => {
+    const valor = $("#valor").value, nota = $("#evidencia").value, plan = leerPlan();
+    if (!$("#p-limite").validity.valid) throw Error("Completa la fecha límite o bórrala.");
+    if (plan.hecha && !hayPlan(plan)) throw Error("Describe la acción antes de marcarla como hecha.");
+    if (valor || nota.trim() || hayPlan(plan) || hayPlan(r.plan) || r.valor || r.nota || r.revisar) { await evaluarRequisito(suNorma, r, valor, nota, plan); await recargarRequisitos(); }
   }};
   $("#valor").focus(); hacer(cargarSimilares);
 }
@@ -397,7 +428,7 @@ function ver(vista, fuente) {
 }
 const ACCIONES = {
   consultar: async () => { if (!E.ocupado) { await api("consultar"); await refrescar(); } },
-  cambios: () => cambiarPanel("cambios"), requisitos: () => cambiarPanel("requisitos"), propiedades, todas: () => elegir(null),
+  cambios: () => cambiarPanel("cambios"), requisitos: () => cambiarPanel("requisitos"), pendientes: () => cambiarPanel("pendientes"), "ver-pendientes": () => { penFiltro = ""; panel = "pendientes"; pintarPanel(); }, propiedades, todas: () => elegir(null),
   cerrar: () => abandonar(cerrarDialogo),
   "salir-guardando": async () => { const seguir = alSeguir; if (await guardarBorrador()) seguir(); }, "salir-sin-guardar": () => { borrador = null; alSeguir(); }, "seguir-editando": () => { $("#d-salir").hidden = true; ($("#evidencia") || $("#nota")).focus(); },
   ver: (v, fuente) => ver(v, fuente), "ver-todas": () => { $("#mostrar").value = $("#buscar").value = ""; pintarArbol(); },
@@ -451,8 +482,8 @@ const deNorma = () => { const n = sel && norma(sel), f = n && hijas(sel).length;
   [n?.marco ? "Abrir en CISO Assistant" : "Abrir fuente oficial", "abrir", !n], ...(n?.marco ? [[n.marco.nueva ? "Actualizar marco (hay otra versión)" : "Actualizar marco", "actualizar-marco"], ["Quitar marco…", "quitar-marco"]] : []), ["Copiar", "copiar", !n], ["Propiedades", "propiedades", !n, "Intro"]]; };
 const MENUS = {
   archivo: () => [["Consultar ahora", "consultar", E.ocupado || !E.normas.some(n => n.vigilar), "F5"], null, ["Exportar cambios (CSV)", "exportar:cambios"], ["Exportar normas (CSV)", "exportar:normas"],
-    ["Exportar requisitos vigilados (CSV)", "exportar:requisitos"], ["Exportar informe (HTML)", "exportar:html"], ["Exportar todo (JSON)", "exportar:json"], null, ["Salir", "salir"]],
-  ver: () => [[(panel === "cambios" ? "✓ " : "") + "Panel de cambios", "cambios"], [(panel === "requisitos" ? "✓ " : "") + "Panel de requisitos", "requisitos"], null,
+    ["Exportar requisitos vigilados (CSV)", "exportar:requisitos"], ["Exportar pendientes (CSV)", "exportar:pendientes"], ["Exportar informe (HTML)", "exportar:html"], ["Exportar todo (JSON)", "exportar:json"], null, ["Salir", "salir"]],
+  ver: () => [[(panel === "cambios" ? "✓ " : "") + "Panel de cambios", "cambios"], [(panel === "requisitos" ? "✓ " : "") + "Panel de requisitos", "requisitos"], [(panel === "pendientes" ? "✓ " : "") + "Panel de pendientes", "pendientes"], null,
     [(orden ? "" : "✓ ") + "Árbol", "arbol"], ["Expandir todo", "expandir"], ["Contraer todo", "contraer"], null, ["Columnas…", "columnas"]],
   filtro: () => [["Según mi organización…", "contexto"], [(E.paises.length ? "✓ " : "") + "Por países…", "paises"], [($("#mostrar").value === "sugeridas" ? "✓ " : "") + "Ver solo las sugeridas", "ver-sugeridas", !E.contexto.length], null, ["Quitar filtros", "quitar-filtros", !$("#mostrar").value && !$("#buscar").value && !E.paises.length]],
   norma: () => [...deNorma(), null, ["Biblioteca de marcos…", "biblioteca"], null, ["Vigilar todas las que se ven", "vigilar-vistas"], ["Quitar todas las que se ven", "quitar-vistas"]],
@@ -522,8 +553,9 @@ $("#arriba").addEventListener("keydown", e => {
   e.preventDefault();
 });
 $("#abajo").addEventListener("click", e => {
-  const c = e.target.closest("[data-cambio]"), r = e.target.closest("[data-req]");
+  const c = e.target.closest("[data-cambio]"), r = e.target.closest("[data-req]"), p = e.target.closest("[data-pendiente]");
   if (e.target.closest("[data-a]")) return;
+  if (p) return void hacer(() => abrirPendiente(...JSON.parse(p.dataset.pendiente)));
   if (e.target.matches("select")) return;
   if (e.target.matches("button[data-grado]")) cambiarGrado(e.target); else if (c) verCambio(Number(c.dataset.cambio)); else if (r) verRequisito(r.dataset.req);
 });
@@ -535,6 +567,7 @@ $("#dialogo").addEventListener("keydown", e => {
 $("#dialogo").addEventListener("cancel", e => { e.preventDefault(); ACCIONES.cerrar(); });
 addEventListener("beforeunload", e => { if (sinGuardar()) e.preventDefault(); });
 $("#abajo").addEventListener("input", e => {
+  if (e.target.id === "pen-buscar") { penFiltro = e.target.value; return pintarListaPendientes(); }
   if (e.target.id === "req-buscar") reqFiltro = e.target.value; else if (e.target.id === "req-ver") reqVer = e.target.value; else return;
   pintarListaRequisitos();
 });
@@ -559,7 +592,7 @@ async function restaurar() {
   const claves = [...COLUMNAS.map(x => x[0]), "nivel"];
   if (Array.isArray(pref.ocultas)) ocultas = new Set(pref.ocultas.filter(k => k !== "nombre" && claves.includes(k)));
   if (claves.includes(pref.orden) && !ocultas.has(pref.orden)) { orden = pref.orden; sentido = pref.sentido === -1 ? -1 : 1; }
-  if (["", "cambios", "requisitos"].includes(pref.panel)) panel = pref.panel;
+  if (["", "cambios", "requisitos", "pendientes"].includes(pref.panel)) panel = pref.panel;
   if (pref.alto >= 10 && pref.alto <= 90) $("#abajo").style.flex = "0 0 " + pref.alto + "%";
 }
 hacer(async () => {

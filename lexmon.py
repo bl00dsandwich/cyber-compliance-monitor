@@ -50,7 +50,7 @@ def atender(motor, accion, x):
     if accion == "descargar-marco":
         return motor.descargar_marco(x["archivo"])
     if accion == "evaluar":
-        motor.evaluar(x["id"], x["req"], x["valor"], x["nota"], x["huella"])
+        motor.evaluar(x["id"], x["req"], x["valor"], x["nota"], x["huella"], x.get("plan"))
     elif accion == "marcar":
         motor.marcar(x["ids"], x["vigilar"])
     elif accion == "nota":

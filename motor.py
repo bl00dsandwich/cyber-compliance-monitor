@@ -19,6 +19,7 @@ MAX_BLOQUES = 100
 VALORES = ("", "NA", "N", "P", "L", "F")  # Sin evaluar, no aplica y grados de implantación.
 DIAS_INICIALES, DIAS_MAXIMOS = 3, 30
 NOTICIAS_PREVIAS = 10
+SIN_PLAN = dict(accion="", responsable="", limite="", hecha=False)
 INVERSA = {"=": "=", "<": ">", ">": "<", "~": "~"}  # Equivale, incluido en, abarca a y coincide en parte.
 
 
@@ -91,6 +92,9 @@ class Motor:
                        " texto TEXT NOT NULL, valor TEXT NOT NULL, nota TEXT NOT NULL, fecha TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS marcos(archivo TEXT PRIMARY KEY, huella TEXT NOT NULL, fecha TEXT NOT NULL,"
                        " ficha TEXT NOT NULL, lista TEXT NOT NULL)")
+            db.execute("CREATE INDEX IF NOT EXISTS por_requisito ON evaluaciones(norma, req)")
+            db.execute("CREATE TABLE IF NOT EXISTS planes(norma TEXT NOT NULL, req TEXT NOT NULL, accion TEXT NOT NULL, responsable TEXT NOT NULL,"
+                       " limite TEXT NOT NULL, hecha INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(norma, req))")
             db.execute("CREATE TABLE IF NOT EXISTS equivalencias(archivo TEXT PRIMARY KEY, a TEXT NOT NULL, b TEXT NOT NULL, fecha TEXT NOT NULL, pares TEXT NOT NULL)")
         self._contar_pendientes()
 
@@ -275,9 +279,34 @@ class Motor:
                 normas[-1]["marco"] = dict({k: x[k] for k in ("archivo", "version", "proveedor", "derechos", "idioma", "fecha")},
                                            nueva=vistos.get(n["id"], x["huella"]) != x["huella"])
         return dict(ocupado=self.ocupado, consulta=json.loads(consulta[0]) if consulta else None, contexto=self.leer("contexto") or [],
-                    paises=self.leer("paises") or [], normas=normas, cambios=cambios)
+                    paises=self.leer("paises") or [], normas=normas, cambios=cambios, pendientes=self.pendientes())
 
     # --- Requisitos ---
+
+    def pendientes(self):
+        """Acciones sin terminar de todas las normas: primero las que vencen antes y al final las que no tienen fecha."""
+        normas = self.normas()
+        with self.db() as db:
+            filas = db.execute("SELECT p.norma,p.req,e.titulo,e.valor,p.accion,p.responsable,p.limite FROM planes p JOIN evaluaciones e"
+                               " ON e.id=(SELECT MAX(id) FROM evaluaciones WHERE norma=p.norma AND req=p.req)"
+                               " WHERE p.hecha=0 ORDER BY p.limite='', p.limite, p.norma, p.req").fetchall()
+        return [dict(zip(("norma", "req", "titulo", "valor", "accion", "responsable", "limite"), r)) for r in filas if r[0] in normas]
+
+    @staticmethod
+    def _plan(plan):
+        """Comprueba el plan recibido. Devuelve None si está vacío."""
+        accion, responsable, limite, hecha = (plan[k] for k in ("accion", "responsable", "limite", "hecha"))
+        if not all(isinstance(x, str) for x in (accion, responsable, limite)) or not isinstance(hecha, bool) or len(accion) > 1000 or len(responsable) > 200:
+            raise ValueError("Plan no válido: la acción admite 1000 caracteres y el responsable, 200.")
+        if limite:
+            try:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", limite):
+                    raise ValueError
+                date.fromisoformat(limite)
+            except ValueError:
+                raise ValueError("La fecha límite no es válida.") from None
+        accion, responsable = accion.strip(), responsable.strip()
+        return (accion, responsable, limite, int(hecha)) if accion or responsable or limite else None
 
     def requisitos(self, id_):
         """Requisitos de una norma con su evaluación. Marca los que han cambiado desde que se evaluaron."""
@@ -301,7 +330,8 @@ class Motor:
             aviso = "No hay requisitos disponibles para esta norma."
         with self.db() as db:
             evaluados = {r[0]: r[1:] for r in db.execute("SELECT req,titulo,texto,valor,nota,fecha FROM evaluaciones WHERE norma=? ORDER BY id", (id_,))}
-        evaluados = {k: v for k, v in evaluados.items() if v[2] or v[3]}
+            planes = {r[0]: dict(zip(SIN_PLAN, (*r[1:4], bool(r[4])))) for r in db.execute("SELECT req,accion,responsable,limite,hecha FROM planes WHERE norma=?", (id_,))}
+        evaluados = {k: v for k, v in evaluados.items() if v[2] or v[3] or k in planes}
         for r in lista:
             titulo, texto, valor, nota, fecha = evaluados.pop(r["req"], ("", r["texto"], "", "", None))
             cambiado = texto != r["texto"]
@@ -312,6 +342,8 @@ class Motor:
             for req, (titulo, texto, valor, nota, fecha) in evaluados.items():
                 lista.append(dict(req=req, titulo=titulo, texto=texto, vigencia="", valor=valor, nota=nota, fecha=fecha, revisar=True,
                                   localizado=False, huella=huella(texto), diferencias=None))
+        for r in lista:
+            r["plan"] = planes.get(r["req"], SIN_PLAN)
         return dict(norma=id_, aviso=aviso, lista=lista)
 
     def descargar_requisitos(self, id_):
@@ -327,7 +359,9 @@ class Motor:
             db.execute("INSERT OR IGNORE INTO estado VALUES(?,?)", ("texto:" + n["oficial"], dump(texto)))
         self._contar_revisiones(id_)
 
-    def evaluar(self, id_, req, valor, nota, version):
+    def evaluar(self, id_, req, valor, nota, version, plan=None):
+        """Guarda la evaluación y, si se indica, el plan de acción. Sin plan, conserva el que hubiera."""
+        datos = self._plan(plan) if plan is not None else None
         if valor not in VALORES or not isinstance(nota, str) or len(nota) > 4000:
             raise ValueError("Evaluación no válida: la nota admite 4000 caracteres.")
         r = next((r for r in self.requisitos(id_)["lista"] if r["req"] == req), None)
@@ -336,6 +370,10 @@ class Motor:
         with self.db() as db:
             db.execute("INSERT INTO evaluaciones(norma,req,titulo,texto,valor,nota,fecha) VALUES(?,?,?,?,?,?,?)",
                        (id_, req, r["titulo"], r["texto"], valor, nota.strip(), sello()))
+            if datos:
+                db.execute("INSERT OR REPLACE INTO planes(norma,req,accion,responsable,limite,hecha) VALUES(?,?,?,?,?,?)", (id_, req, *datos))
+            elif plan is not None:
+                db.execute("DELETE FROM planes WHERE norma=? AND req=?", (id_, req))
         self._contar_revisiones(id_)
 
     def _contar_revisiones(self, id_):
@@ -363,7 +401,7 @@ class Motor:
             ids = [n["id"] for n in self.vigiladas()]
         normas = self.normas()
         return [dict(r, norma=i, referencia=normas[i]["referencia"]) for i in ids if i in normas
-                for r in self.requisitos(i)["lista"] if not solo_evaluados or r["valor"] or r["nota"]]
+                for r in self.requisitos(i)["lista"] if not solo_evaluados or r["valor"] or r["nota"] or r["plan"] != SIN_PLAN]
 
     # --- Consulta de fuentes ---
 

@@ -31,7 +31,7 @@ La ventana funciona como un explorador de procesos:
 
 - **Árbol:** cada norma, con su desarrollo y sus guías debajo. La relación es orientativa. Pulsa una columna para ordenar; la tercera pulsación vuelve al árbol.
 - **Colores:** verde, cambios sin leer; rojo, error en la fuente; amarillo, requisitos por revisar; azul, vigilada. Están en Ayuda > Colores.
-- **Panel inferior:** cambios o requisitos de la norma elegida.
+- **Panel inferior:** cambios o requisitos de la norma elegida, o las acciones pendientes de todas.
 - **Barra inferior:** pulsa los cambios sin leer, lo pendiente de revisar o una fuente con error para ver solo las normas afectadas.
 - **Columnas:** elígelas en **Ver > Columnas** o con el botón derecho en la cabecera.
 - **Doble clic:** propiedades y nota de la norma.
@@ -96,13 +96,19 @@ Para ir rápido, cambia el grado directamente en la lista, o abre un requisito y
 - **Marcos de la biblioteca:** todos sus controles evaluables.
 - **Resto:** sin requisitos.
 
+### Plan de acción
+
+En la ficha de cada requisito puedes apuntar qué hay que hacer, quién y para cuándo. El panel **Pendientes** reúne las acciones de todas las normas, por fecha y con las vencidas en rojo; busca por responsable para ver las de una persona y expórtalas a CSV. Al marcar una acción como **Hecha** sale de la lista, pero el grado no cambia solo: actualízalo tú.
+
+LexMon no envía avisos ni correos. Las vencidas se ven al abrirlo, en la barra inferior.
+
 ### Similares en otros marcos
 
 Al abrir un requisito de un marco de la biblioteca, la ficha muestra los que se le parecen en los demás marcos que tengas, con el grado que les pusiste. Un clic los abre y **Volver** te devuelve al de partida. La primera vez, pulsa **Descargar equivalencias**.
 
 - Las tablas son de CISO Assistant y cubren 66 de los 259 marcos; las más completas son las de ISO 27001:2022. Solo se usan las que relacionan dos marcos directamente: LexMon no las encadena ni busca parecidos por su cuenta.
 - La mayoría solo indica que dos requisitos coinciden en parte. Cumplir uno no garantiza cumplir el otro, así que las evaluaciones no se copian.
-- El ENS solo tiene tabla con el marco de Cisco, y es muy genérica. El RGPD y el texto de la directiva NIS 2 no tienen; los requisitos técnicos de NIS 2 (Reglamento 2024/2690) sí.
+- El ENS solo tiene tabla con el marco de Cisco, y es muy genérica. Su correspondencia con ISO 27001 está en la guía CCN-STIC 825, que LexMon no incluye. El RGPD y el texto de la directiva NIS 2 no tienen; los requisitos técnicos de NIS 2 (Reglamento 2024/2690) sí.
 - Al actualizar un marco se borran sus tablas, por si han cambiado, y se pueden volver a descargar.
 
 No todos los artículos contienen obligaciones, ni cada uno equivale a una sola. La escala es una adaptación de ISO/IEC 33020 y no implica conformidad con ella. El programa no calcula un porcentaje de cumplimiento.
