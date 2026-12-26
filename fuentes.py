@@ -30,13 +30,14 @@ NOTICIAS = {  # fuente: (dirección, prefijo de ruta de las noticias; None = can
     "AEPD": ("https://www.aepd.es/noticias/feed.xml", None),
     "EDPB": ("https://www.edpb.europa.eu/feed/news_en", None),
     "CCN": ("https://ens.ccn.cni.es/novedades/feed/", None),
+    "CCN-A": ("https://www.ccn.cni.es/es/actualidad-ccn", "/es/actualidad-ccn/"),
 }
 VERSIONES = {
     "ASVS": ("https://asvs.owasp.org/", r"ASVS\s+v?(\d+(?:\.\d+)+)"),
     "CIS": ("https://www.cisecurity.org/controls", r"CIS (?:Critical Security )?Controls\s+v(\d+(?:\.\d+)+)"),
 }
 NOMBRES = {"BOE": "BOE", "UE": "Unión Europea", "NIST": "NIST", "ENISA": "ENISA", "AEPD": "AEPD",
-           "EDPB": "EDPB", "CCN": "CCN", "ASVS": "OWASP ASVS", "CIS": "CIS Controls", "CISO": "CISO Assistant"}
+           "EDPB": "EDPB", "CCN": "Portal del ENS", "CCN-A": "CCN", "ASVS": "OWASP ASVS", "CIS": "CIS Controls", "CISO": "CISO Assistant"}
 
 
 def limpio(s):
@@ -89,7 +90,7 @@ def motivo(e):
         return f"la fuente responde HTTP {e.code}"
     causa = getattr(e, "reason", e)
     if isinstance(causa, ssl.SSLCertVerificationError):
-        return "certificado no aceptado por Python (" + causa.verify_message + ")"
+        return "certificado no aceptado; quizá el filtro web de tu red bloquea o inspecciona esta página (" + causa.verify_message + ")"
     if isinstance(causa, ssl.SSLError):
         return "falla la conexión segura (" + str(causa)[:120] + ")"
     if isinstance(causa, (TimeoutError, socket.timeout)):

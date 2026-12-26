@@ -33,6 +33,7 @@ class Fuente:
         self.posteriores, self.articulo, self.sumario, self.anterior = "", "Texto uno", "Resolución de prueba", ""
         self.actos, self.noticias, self.version, self.falla = [], 5, "5.0.0", ()
         self.otros, self.guias = "", 1
+        self.actualidad = ["Cursos STIC de 2027", "El CCN actualiza sus guías de criptografía", "Vídeo de las Jornadas STIC"]
         self.marcos = {"mi marco": b"uno"}
         self.al_llamar = lambda url: None
 
@@ -65,6 +66,8 @@ class Fuente:
         if "ens.ccn" in url:
             return ("<rss><channel>" + "".join(f"<item><title>Guía {i}</title><link>https://ens.ccn.cni.es/novedades/g{i}/</link></item>"
                                                for i in range(self.guias)) + "</channel></rss>").encode()
+        if "www.ccn.cni" in url:
+            return "".join(f'<a href="/es/actualidad-ccn/{i}-x">{t}</a>' for i, t in enumerate(self.actualidad)).encode()
         if "api.github.com" in url:
             return json.dumps(dict(truncated=False, tree=[dict(path=k + ".yaml", type="blob", sha=self.sha(v)) for k, v in self.marcos.items()])).encode()
         if "raw.githubusercontent.com" in url:
@@ -423,6 +426,14 @@ class Vigilancia(unittest.TestCase):
         self.fuente.guias = 0
         self.consultar()
         self.assertEqual(self.norma("CCN-800")["situacion"], "Error")
+
+    def test_guias_ccn(self):
+        """De la actualidad del CCN solo interesan las guías; las ya anunciadas se marcan como anteriores."""
+        e = self.consultar("CCN-STIC")
+        self.assertEqual((self.nuevos(e), [c["titulo"] for c in e["cambios"]]), ([], ["El CCN actualiza sus guías de criptografía"]))
+        self.fuente.actualidad += ["Nueva guía CCN-STIC sobre VMware Cloud", "Abierto el plazo de inscripción"]
+        self.assertEqual(self.nuevos(self.consultar()), ["Nueva guía CCN-STIC sobre VMware Cloud"])
+        self.assertEqual(self.consultar()["consulta"]["nuevos"], 0)
 
     def test_un_fallo_no_oculta_el_resto(self):
         self.consultar("RGPD", "ASVS")

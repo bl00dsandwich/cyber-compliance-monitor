@@ -118,6 +118,7 @@ const REGLAS = (() => {
     ["PACIENTE", 2, es("salud"), "trabajas en el sector sanitario"],
     ["MDR", 2, hay("medico", "farma"), "fabricas o distribuyes productos sanitarios"],
     ["CCN-800", 1, es("publica", "admin"), "ayuda a aplicar el ENS"],
+    ["CCN-STIC", 1, es("publica", "admin"), "ayudan a aplicar el ENS"],
     ["AEPD-G", 1, es("datos", "clinica", "p1", "p50", "publica", "salud", "educ", "fin", "seguros"), "criterios sobre protección de datos"],
     ["EDPB-G", 1, hay("datos", "clinica"), "criterios europeos sobre protección de datos"],
     ["ENISA-G", 1, hay("nube", "plataforma", "software", "critico", "esencial"), "orientaciones sobre NIS 2 y ciberresiliencia"],

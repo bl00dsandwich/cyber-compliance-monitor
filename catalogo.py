@@ -112,6 +112,8 @@ GUIAS = [
     ("AEPD-G", "Noticias de la AEPD", "AEPD", "https://www.aepd.es/prensa-y-comunicacion/notas-de-prensa", "AEPD",
      "Agencia Española de Protección de Datos.", ""),
     ("EDPB-G", "Noticias del EDPB", "EDPB", "https://www.edpb.europa.eu/news/news_en", "EDPB", "Comité Europeo de Protección de Datos.", ""),
+    ("CCN-STIC", "Guías CCN-STIC anunciadas por el CCN", "CCN-STIC", "https://www.ccn-cert.cni.es/es/guias-de-acceso-publico-ccn-stic/", "CCN-A",
+     "Cualquier organización; en el sector público ayudan a aplicar el ENS. Avisa de las guías que el CCN anuncia en su web, no de todas las que publica.", r"\bguias?\b"),
     ("CCN-800", "Novedades y guías CCN-STIC del ENS", "CCN-STIC 800",
      "https://www.ccn-cert.cni.es/guias/guias-series-ccn-stic/800-guia-esquema-nacional-de-seguridad.html", "CCN",
      "Organizaciones sujetas al ENS. Se vigilan las novedades del Portal del ENS, no cada guía: revisa el listado de vez en cuando.", ""),
@@ -133,7 +135,7 @@ ISO = [
 # Árbol de la ventana: hijo -> (padre, relación). Es una ayuda para orientarse, no una clasificación oficial.
 RELACIONES = {
     "NIS-IT": ("NIS2", "Reglamento de ejecución"), "RDL12": ("NIS2", "Régimen español de la directiva NIS anterior"),
-    "RD43": ("RDL12", "Desarrollo reglamentario"), "CCN-800": ("ENS", "Guías de aplicación"),
+    "RD43": ("RDL12", "Desarrollo reglamentario"), "CCN-800": ("ENS", "Guías de aplicación"), "CCN-STIC": ("ENS", "Guías de seguridad"),
     "EUCC": ("CSA", "Esquema de certificación de su marco"), "ENISA-G": ("CSA", "Agencia regulada por la norma"),
     "ISO-29147": ("CRA", "Estándar relacionado"), "ISO-30111": ("CRA", "Estándar relacionado"),
     "PIC-RD": ("PIC", "Desarrollo reglamentario"), "LOPDGDD": ("RGPD", "Adaptación en España"),
@@ -148,7 +150,7 @@ RELACIONES = {
 
 # País o ámbito de las guías. Las normas del BOE son de España y las de EUR-Lex, de la Unión Europea; el resto, internacional.
 PAISES = {"NIST-CSF": "US", "NIST-53": "US", "NIST-207": "US", "NIST-218": "US", "ENISA-G": "UE", "EDPB-G": "UE",
-          "AEPD-G": "ES", "CCN-800": "ES", "UNE-G": "ES"}
+          "AEPD-G": "ES", "CCN-800": "ES", "CCN-STIC": "ES", "UNE-G": "ES"}
 
 
 def _partes(texto):

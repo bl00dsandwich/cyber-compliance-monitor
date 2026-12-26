@@ -52,7 +52,8 @@ La ventana funciona como un explorador de procesos:
 | Unión Europea | Modificaciones, derogaciones, correcciones y nuevas versiones consolidadas, según la Oficina de Publicaciones. No compara el texto |
 | NIST | Noticias que citan cada publicación |
 | ENISA, AEPD, EDPB | Todas las noticias nuevas |
-| CCN | Novedades del Portal del ENS, donde se anuncian guías nuevas. No comprueba la versión de cada guía |
+| Portal del ENS | Todas sus novedades |
+| CCN | Noticias de su web que anuncian guías CCN-STIC nuevas o actualizadas. No todas se anuncian: revisa el listado de vez en cuando |
 | OWASP ASVS, CIS Controls | Número de versión publicado |
 | Marcos de la biblioteca | Si CISO Assistant publica otra versión del archivo |
 
@@ -136,7 +137,7 @@ schtasks /create /tn LexMon /sc daily /st 09:00 /tr "\"C:\Utilidades\LexMon\Actu
 
 - Los datos se guardan en `%LOCALAPPDATA%\LexMon` o en `datos`, si existe esa carpeta. Para desinstalar, borra la carpeta del programa y la de datos.
 - Solo escucha en `127.0.0.1`.
-- Se conecta por HTTPS a `www.boe.es`, `publications.europa.eu`, `csrc.nist.gov`, `www.enisa.europa.eu`, `www.aepd.es`, `www.edpb.europa.eu`, `ens.ccn.cni.es`, `asvs.owasp.org` y `www.cisecurity.org`. Si usas la biblioteca, también a `api.github.com` y `raw.githubusercontent.com`. Usa el proxy del sistema.
+- Se conecta por HTTPS a `www.boe.es`, `publications.europa.eu`, `csrc.nist.gov`, `www.enisa.europa.eu`, `www.aepd.es`, `www.edpb.europa.eu`, `ens.ccn.cni.es`, `www.ccn.cni.es`, `asvs.owasp.org` y `www.cisecurity.org`. Si usas la biblioteca, también a `api.github.com` y `raw.githubusercontent.com`. Usa el proxy del sistema.
 - Las peticiones no incluyen el nombre de la organización, las respuestas del filtro, las notas ni las evaluaciones. Cada fuente sí puede ver qué normas se consultan.
 
 ## Límites
@@ -146,6 +147,8 @@ schtasks /create /tn LexMon /sc daily /st 09:00 /tr "\"C:\Utilidades\LexMon\Actu
 - «Mismo tema» y «Mención en el título» son coincidencias orientativas.
 - El BOE y la Unión Europea pueden tardar días en actualizar relaciones y textos consolidados.
 - Los artículos muestran la última redacción publicada, que puede no estar aún en vigor. Se indica la fecha.
+- Las guías CCN-STIC no vienen con LexMon ni se descargan solas: el CCN prohíbe redistribuirlas y su listado rechaza a los programas. Se abren en el navegador.
+- El filtro web de tu red puede bloquear alguna fuente. En ese caso aparece con error; pide a quien lo gestione que la permita.
 - Las páginas de noticias pueden cambiar de formato. En ese caso la fuente aparece con error.
 - Si pasan más de 30 días sin consultar, el diario del BOE solo se revisa en los últimos 30. Se avisa.
 
