@@ -8,7 +8,8 @@ ATRIBUCION = ("Basado en datos de la Agencia Estatal Boletín Oficial del Estado
               "(https://eur-lex.europa.eu). Los marcos descargados proceden de CISO Assistant, de intuitem, y conservan los derechos de sus autores. Los textos consolidados son informativos. La ausencia de avisos no acredita que no haya cambios.")
 
 COL_CAMBIOS = (("Detectado", "visto"), ("Norma", "norma"), ("Tipo", "tipo"), ("Título", "titulo"), ("Fecha de publicación", "fecha"),
-               ("Detalle", "detalle"), ("Enlace", "url"), ("Leído", "leido"))
+               ("Detalle", "detalle"), ("Enlace", "url"), ("Leído", "leido"),
+               ("Anterior a la vigilancia", "previo"))
 COL_NORMAS = (("Vigilada", "vigilar"), ("Norma", "nombre"), ("Referencia", "referencia"), ("Área", "area"), ("Fuente", "fuente"),
               ("Situación", "situacion"), ("Última comprobación correcta", "comprobada"), ("Sin leer", "sin_leer"), ("Requisitos por revisar", "revisar"), ("Errores", "errores"),
               ("Nota", "nota"), ("Enlace", "url"))

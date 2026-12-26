@@ -56,6 +56,8 @@ def atender(motor, accion, x):
         motor.elegir_paises(x["paises"])
     elif accion == "guardar-marco":
         motor.guardar_marco(x["archivo"], x["huella"], x["marco"])
+    elif accion == "descargar-requisitos":
+        motor.descargar_requisitos(x["id"])
     elif accion == "quitar-marco":
         motor.quitar_marco(x["id"])
     elif accion == "leer":

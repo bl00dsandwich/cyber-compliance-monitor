@@ -45,6 +45,10 @@ const PAISES = [["ES", "España", "Unión Europea"], ["UE", "Normas de la Unión
   ["DZ", "Argelia", "África"], ["BJ", "Benín", "África"], ["MA", "Marruecos", "África"], ["TN", "Túnez", "África"],
   ["SA", "Arabia Saudí", "Asia y Oceanía"], ["AU", "Australia", "Asia y Oceanía"], ["CN", "China", "Asia y Oceanía"], ["KR", "Corea del Sur", "Asia y Oceanía"], ["IN", "India", "Asia y Oceanía"], ["NZ", "Nueva Zelanda", "Asia y Oceanía"],
   ["INT", "Internacional y privado (ISO, OWASP, CIS…)", "Sin país"]];
+// Marco de la biblioteca con los controles de cada norma o guía que LexMon no puede descargar por sí mismo.
+const CONTROLES = {"NIS2": "nis2-directive", "NIS-IT": "annex-nis2-regulation--2024-2690-with-technical-implementation-guidance-by-enisa", "DORA": "dora", "CRA": "cra-regulation-manufacturers", "CER": "cer-directive", "RGPD": "gdpr", "IA": "ai-act",
+  "NIST-CSF": "nist-csf-2.0", "NIST-53": "nist-sp-800-53-rev5", "NIST-218": "nist-ssdf-1.1", "ASVS": "owasp-asvs-5.0.0", "SAMM": "owasp-samm-2.2",
+  "ISO-27001": "iso27001-2022", "ISO-27017": "iso27017-2026", "ISO-27018": "iso27018-2025", "ISO-27701": "iso27701-2025", "ISO-22301": "iso22301-2019", "ISO-42001": "iso42001-2023"};
 // Sectores que equivalen a otra respuesta. «esencial» reúne los de los anexos de NIS 2 que no tienen regla propia.
 const IMPLICA = {tic: ["nube"], soft: ["interno"], ...Object.fromEntries(["energia", "agua", "residuos", "transporte", "correos", "telecom", "industria", "quimica", "alimentacion", "espacio", "invest", "farma"].map(s => [s, ["esencial"]]))};
 const NIVELES = {3: "Probable", 2: "Comprobar", 1: "Guía"};

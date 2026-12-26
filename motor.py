@@ -18,6 +18,7 @@ import requisitos
 MAX_BLOQUES = 100
 VALORES = ("", "NA", "N", "P", "L", "F")  # Sin evaluar, no aplica y grados de implantación.
 DIAS_INICIALES, DIAS_MAXIMOS = 3, 30
+NOTICIAS_PREVIAS = 10
 
 
 def sello():
@@ -60,6 +61,15 @@ def comparar(antes, ahora):
 def cambio(norma, ref, tipo, titulo, url, fecha=None, detalle="", peso=2, diferencias=None):
     """peso 2: afecta a la norma según la fuente; peso 1: solo coincide el tema o la mención."""
     return dict(norma=norma, ref=ref, tipo=tipo, titulo=titulo, url=url, fecha=fecha, detalle=detalle, peso=peso, diferencias=diferencias)
+
+
+def anterior(c):
+    """Publicación que ya existía al empezar a vigilar: se muestra como contexto, leída y sin contarla como nueva."""
+    return dict(c, previo=True)
+
+
+def desde_previos():
+    return date(date.today().year - 1, 1, 1).isoformat()
 
 
 class Motor:
@@ -227,7 +237,7 @@ class Motor:
             if bloques:
                 lista, aviso = requisitos.de_boe(id_, bloques)
             else:
-                aviso = "Todavía no se ha descargado el texto. Marca la norma y pulsa Consultar ahora."
+                aviso = "Todavía no se ha descargado el texto."
         elif n["fuente"] == "CISO":
             with self.db() as db:
                 lista = [dict(r, vigencia="") for r in json.loads(db.execute("SELECT lista FROM marcos WHERE archivo=?", (id_[2:],)).fetchone()[0])]
@@ -250,6 +260,18 @@ class Motor:
                 lista.append(dict(req=req, titulo=titulo, texto=texto, vigencia="", valor=valor, nota=nota, fecha=fecha, revisar=True,
                                   localizado=False, huella=huella(texto), diferencias=None))
         return dict(norma=id_, aviso=aviso, lista=lista)
+
+    def descargar_requisitos(self, id_):
+        """Descarga el texto de una norma del BOE sin necesidad de vigilarla. Será la referencia de la primera comparación."""
+        n = catalogo.POR_ID.get(id_)
+        if not n or n["fuente"] != "BOE":
+            raise ValueError("Esta norma no tiene un texto que descargar.")
+        try:
+            texto = f.boe_texto(n["oficial"], self.get)
+        except Exception as e:
+            raise ValueError("No se ha podido descargar: " + f.motivo(e)) from e
+        with self.db() as db:
+            db.execute("INSERT OR IGNORE INTO estado VALUES(?,?)", ("texto:" + n["oficial"], dump(texto)))
 
     def evaluar(self, id_, req, valor, nota, version):
         if valor not in VALORES or not isinstance(nota, str) or len(nota) > 4000:
@@ -346,7 +368,8 @@ class Motor:
                 estados["norma:" + n["id"]] = dict(comprobada=previo.get("comprobada") if fallos else ahora, errores=fallos)
             # La referencia y sus avisos se guardan juntos: no se puede perder un cambio a medias.
             with self.db() as db:
-                res["nuevos"] += sum(self._registrar(db, c, ahora) for c in cambios)
+                # Los avisos nuevos van primero: una publicación anterior nunca los sustituye.
+                res["nuevos"] += sum(self._registrar(db, c, ahora) for c in sorted(cambios, key=lambda c: "previo" in c))
                 self._guardar_estado(db, estados)
             for n in ns:
                 self._contar_revisiones(n["id"])
@@ -357,6 +380,10 @@ class Motor:
 
     @staticmethod
     def _registrar(db, c, ahora):
+        if "previo" in c:
+            db.execute("INSERT OR IGNORE INTO cambios(norma,ref,visto,leido,peso,contenido) VALUES(?,?,?,1,?,?)",
+                       (c["norma"], c["ref"], ahora, c["peso"], dump({k: v for k, v in c.items() if k != "norma"})))
+            return 0
         previo = db.execute("SELECT peso FROM cambios WHERE norma=? AND ref=?", (c["norma"], c["ref"])).fetchone()
         if previo and previo[0] >= c["peso"]:
             return 0
@@ -384,6 +411,11 @@ class Motor:
             base, id_ = n["oficial"], n["id"]
             try:
                 actual, previa = f.boe_relaciones(base, self.get), self.leer("rel:" + base)
+                if self.leer("previos:" + id_) is None:
+                    recientes = [r for r in actual if f.ID_BOE.fullmatch(r) and r[6:10] >= desde_previos()[:4] and (previa is None or r in previa)]
+                    for ref in sorted(recientes, key=lambda r: (r[6:10], int(r[11:]))):
+                        cambios.append(anterior(cambio(id_, ref, tipo_boe(actual[ref]), actual[ref][:200], f.BOE + "/diario_boe/txt.php?id=" + ref, detalle=actual[ref])))
+                    estados["previos:" + id_] = True
                 if previa is not None:
                     for ref, texto in actual.items():
                         if ref not in previa:
@@ -484,6 +516,12 @@ class Motor:
                 errores[n["id"]] = ["la fuente no devuelve esta norma"]
                 continue
             actual, previa = todas[base], self.leer("ue:" + base)
+            if self.leer("previos:" + n["id"]) is None:
+                recientes = [k for k, a in actual.items() if (a["fecha"] or "") >= desde_previos() and (previa is None or k in previa)]
+                for celex in sorted(recientes, key=lambda k: actual[k]["fecha"]):
+                    a = actual[celex]
+                    cambios.append(anterior(cambio(n["id"], celex, a["tipo"], a["titulo"] or a["tipo"] + " de " + n["referencia"], f.EURLEX + celex, a["fecha"], "CELEX " + celex)))
+                estados["previos:" + n["id"]] = True
             if previa is not None:
                 for celex, a in actual.items():
                     if celex not in previa:
@@ -501,6 +539,11 @@ class Motor:
         for n in normas:
             clave = "noticias:" + n["id"]
             previa = self.leer(clave)
+            if self.leer("previos:" + n["id"]) is None:
+                recientes = [u for u, t in actual.items() if (previa is None or u in previa) and (not n["patron"] or re.search(n["patron"], f.plano(t)))]
+                for url in reversed(recientes[:NOTICIAS_PREVIAS]):
+                    cambios.append(anterior(cambio(n["id"], url, "Noticia", actual[url], url, detalle="Publicada en " + f.NOMBRES[fuente], peso=1)))
+                estados["previos:" + n["id"]] = True
             if previa is not None:
                 for url, titulo in actual.items():
                     if url not in previa and (not n["patron"] or re.search(n["patron"], f.plano(titulo))):

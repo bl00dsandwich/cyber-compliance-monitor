@@ -11,7 +11,7 @@ Avisa de los cambios en las normas que elijas. Sin instalación, sin cuenta y si
    Si no sabes por dónde empezar, usa **Filtro > Según mi organización**.
 3. Pulsa **Consultar ahora**.
 
-La primera consulta guarda la situación actual como referencia y puede mostrar publicaciones de los últimos tres días. Las siguientes muestran lo que ha cambiado. Para cerrar, usa **Archivo > Salir**.
+La primera consulta muestra lo publicado desde enero del año pasado (o las últimas noticias de cada organismo), marcado como **Anterior a tu vigilancia**. Las siguientes avisan de lo que cambie. Si hay normas vigiladas, LexMon consulta también al abrirse, una vez al día. Para cerrar, usa **Archivo > Salir**.
 
 La ventana funciona como un explorador de procesos:
 
@@ -56,7 +56,7 @@ Solo se vigilan en su fuente oficial las leyes de España y de la Unión Europea
 
 ## Biblioteca de marcos (opcional)
 
-El botón **Biblioteca** ofrece 259 marcos de controles de 33 países o ámbitos: NIST, ISO 27001, DORA, NIS 2, CIS, ANSSI, BSI y otros. Proceden del proyecto abierto [CISO Assistant](https://github.com/intuitem/ciso-assistant-community), de intuitem. LexMon solo incluye el índice: cada marco se descarga cuando lo pides.
+El botón **Biblioteca** ofrece 259 marcos de controles de 33 países o ámbitos: NIST, ISO 27001, DORA, NIS 2, CIS, ANSSI, BSI y otros. Proceden del proyecto abierto [CISO Assistant](https://github.com/intuitem/ciso-assistant-community), de intuitem. LexMon solo incluye el índice: marca los que quieras, o todos los que se ven con la casilla de la cabecera, y pulsa **Descargar seleccionados**.
 
 - Al descargarlo, aparece en el árbol, queda vigilado y se evalúa en **Requisitos**. Se usa la traducción al español si el marco la tiene.
 - Si se publica otra versión, recibes un aviso. Con **Norma > Actualizar marco** ves qué requisitos evaluados han cambiado.
@@ -66,7 +66,7 @@ El botón **Biblioteca** ofrece 259 marcos de controles de 33 países o ámbitos
 
 ## Requisitos (opcional)
 
-Selecciona una norma y pulsa **Requisitos** para anotar cómo la cumples. Cada requisito admite un grado de implantación (N, P, L, F o No aplica) y una nota con evidencias. Si cambia su texto oficial, pasa a **Revisar** y muestra la diferencia; tu evaluación se conserva.
+Selecciona una norma y pulsa **Requisitos** para ver qué exige y anotar cómo la cumples. Si aún no están, un botón los descarga del BOE o de la biblioteca; no hace falta vigilar la norma. Cada requisito admite un grado de implantación (N, P, L, F o No aplica) y una nota con evidencias. Si cambia su texto oficial, pasa a **Revisar** y muestra la diferencia; tu evaluación se conserva.
 
 - **BOE:** un requisito por artículo, disposición o anexo, con el texto oficial. Los que no tienen contenido vigente se omiten.
 - **ENS:** además, las medidas del anexo II una a una.

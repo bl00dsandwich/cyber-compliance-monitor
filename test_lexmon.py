@@ -105,6 +105,16 @@ class Catalogo(unittest.TestCase):
             self.assertTrue(f.ID_MARCO.fullmatch(x[0]), x[0])
 
 
+    def test_marcos_relacionados(self):
+        """Las normas que ofrecen controles de la biblioteca apuntan a marcos que existen."""
+        interfaz = lexmon.ROOT / "interfaz"
+        bloque = re.search(r"const CONTROLES = \{(.+?)\};", (interfaz / "filtro.js").read_text("utf-8"), re.S).group(1)
+        pares = re.findall(r'"([\w-]+)": "([^"]+)"', bloque)
+        indice = set(re.findall(r'^\["([^"]+)"', (interfaz / "biblioteca.js").read_text("utf-8"), re.M))
+        self.assertGreater(len(pares), 15)
+        self.assertEqual(({a for a, _ in pares} - set(catalogo.POR_ID), {b for _, b in pares} - indice), (set(), set()))
+
+
 class Lectura(unittest.TestCase):
     def test_celdas_sin_duplicar(self):
         x = ET.fromstring("<version><p>Uno</p><table><tr><td><p>Dos</p><p>Tres</p></td><td>Cuatro</td></tr></table><blockquote>Cinco<p>Seis</p></blockquote></version>")
@@ -183,6 +193,45 @@ class Vigilancia(unittest.TestCase):
 
     def norma(self, id_):
         return next(n for n in self.m.estado()["normas"] if n["id"] == id_)
+
+    @staticmethod
+    def nuevos(estado):
+        return [c["titulo"] for c in estado["cambios"] if not c.get("previo")]
+
+    def test_publicaciones_anteriores(self):
+        """La primera consulta muestra lo reciente ya publicado, leído y sin contarlo como nuevo."""
+        año = date.today().year
+        def posterior(a, n):
+            return f"<posterior><id_norma>BOE-A-{a}-{n}</id_norma><relacion>SE MODIFICA</relacion><texto>por {n}</texto></posterior>"
+        self.fuente.posteriores = posterior(año, 20) + posterior(año - 1, 5) + posterior(año - 3, 7)
+        e = self.consultar("ENS", "CCN-800")
+        self.assertEqual({c["ref"] for c in e["cambios"] if c["norma"] == "ENS"}, {f"BOE-A-{año}-20", f"BOE-A-{año - 1}-5"})
+        self.assertTrue(all(c["leido"] and c["previo"] for c in e["cambios"]))
+        self.assertEqual((e["consulta"]["nuevos"], self.norma("ENS")["sin_leer"], len(e["cambios"])), (0, 0, 3))
+        self.fuente.posteriores += posterior(año, 30)
+        e = self.consultar()
+        self.assertEqual((e["consulta"]["nuevos"], self.norma("ENS")["sin_leer"], len(e["cambios"])), (1, 1, 4))
+
+    def test_anteriores_en_datos_ya_existentes(self):
+        """Quien ya vigilaba antes de esta edición también las ve, una sola vez."""
+        self.consultar("CCN-800")
+        with self.m.db() as db:
+            db.execute("DELETE FROM cambios")
+            db.execute("DELETE FROM estado WHERE clave LIKE 'previos:%'")
+        self.fuente.guias = 2
+        e = self.consultar()
+        self.assertEqual({c["titulo"]: bool(c.get("previo")) for c in e["cambios"]}, {"Guía 0": True, "Guía 1": False})
+        self.assertEqual(len(self.consultar()["cambios"]), 2)
+
+    def test_requisitos_sin_vigilar(self):
+        self.m.descargar_requisitos("ENS")
+        self.assertEqual(self.requisito("ENS", "a1")["texto"], "Texto uno")
+        self.assertEqual(self.m.vigiladas(), [])
+        self.fuente.articulo = "Texto dos"
+        self.assertEqual([c["tipo"] for c in self.consultar("ENS")["cambios"]], ["Cambio de texto"])
+        for id_ in ("RGPD", "nada"):
+            with self.assertRaises(ValueError):
+                self.m.descargar_requisitos(id_)
 
     def test_sin_normas(self):
         with self.assertRaises(ValueError):
@@ -290,16 +339,15 @@ class Vigilancia(unittest.TestCase):
         self.assertEqual(self.consultar()["consulta"]["nuevos"], 0)
 
     def test_noticias_y_version(self):
-        self.assertEqual(self.consultar("ENISA-G", "ASVS")["cambios"], [])
+        self.assertEqual(self.nuevos(self.consultar("ENISA-G", "ASVS")), [])
         self.fuente.noticias, self.fuente.version = 6, "5.1.0"
-        e = self.consultar()
-        self.assertEqual({c["titulo"] for c in e["cambios"]}, {"Noticia 5", "OWASP ASVS 5.1.0"})
+        self.assertEqual(set(self.nuevos(self.consultar())), {"Noticia 5", "OWASP ASVS 5.1.0"})
 
     def test_novedades_ens(self):
-        self.assertEqual(self.consultar("CCN-800")["cambios"], [])
+        self.assertEqual(self.nuevos(self.consultar("CCN-800")), [])
         self.assertEqual(self.norma("CCN-800")["situacion"], "Comprobada")
         self.fuente.guias = 2
-        self.assertEqual([c["titulo"] for c in self.consultar()["cambios"]], ["Guía 1"])
+        self.assertEqual(self.nuevos(self.consultar()), ["Guía 1"])
         self.fuente.guias = 0
         self.consultar()
         self.assertEqual(self.norma("CCN-800")["situacion"], "Error")

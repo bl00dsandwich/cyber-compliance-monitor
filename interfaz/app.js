@@ -12,7 +12,8 @@ const NOMBRE_PAIS = Object.fromEntries(PAISES.map(([k, t]) => [k, {UE: "Unión E
 const IDIOMAS = {es: "Español", en: "Inglés", fr: "Francés", de: "Alemán", it: "Italiano", nl: "Neerlandés", cs: "Checo", da: "Danés", et: "Estonio", hu: "Húngaro", lt: "Lituano", tr: "Turco", zh: "Chino"};
 const GRADOS = {"": "Sin evaluar", NA: "No aplica", N: "N · No alcanzado", P: "P · Parcialmente alcanzado", L: "L · Ampliamente alcanzado", F: "F · Totalmente alcanzado"};
 let E, crudo = "", R = null, sel = null, panel = "cambios", orden = "", sentido = 1, filas = [], marca = null, espera, cerrado = false, reqFiltro = "", reqVer = "", bibFiltro = "", bibPais = "", bajando = "";
-const plegadas = new Set();
+const plegadas = new Set(), elegidos = new Set(), fallidos = new Map();
+let lote = null;
 const norma = id => E.normas.find(n => n.id === id);
 const hijas = id => E.normas.filter(n => n.padre === id);
 
@@ -112,8 +113,9 @@ function pintarPanel() {
 function pintarCambios() {
   const n = sel && norma(sel), lista = E.cambios.filter(c => !n || c.norma === sel), sin = lista.filter(c => !c.leido).length, alto = $("#abajo").scrollTop;
   $("#abajo").innerHTML = `<div class="titulo"><b>${n ? enc(n.nombre) : "Todas las normas"}</b><span>${lista.length} cambios, ${sin} sin leer</span>${sin ? '<button data-a="leidos">Marcar como leídos</button>' : ""}${n ? '<button data-a="todas">Ver todas</button>' : ""}</div>`
-   + (lista.length ? `<table><thead><tr><th>Título</th>${n ? "" : "<th>Norma</th>"}<th>Tipo</th><th>Publicado</th><th>Detectado</th></tr></thead><tbody>${lista.map(c => `<tr data-cambio="${c.id}" class="${c.leido ? "" : "c-nuevo"}"><td><button class="abrir">${enc(c.titulo)}</button></td>${n ? "" : `<td>${enc(norma(c.norma)?.referencia || c.norma)}</td>`}<td>${enc(c.tipo)}</td><td>${dia(c.fecha)}</td><td>${hora(c.visto)}</td></tr>`).join("")}</tbody></table>`
-   : `<p>${n && !n.fuente ? "Solo enlace: esta fuente no permite la consulta automática, así que no se vigila." : E.consulta ? "No se han detectado cambios." : "Marca las normas que te afectan y pulsa Consultar ahora. La primera consulta guarda la referencia; las siguientes muestran lo que ha cambiado."}</p>`
+   + (lista.length ? `<table><thead><tr><th>Título</th>${n ? "" : "<th>Norma</th>"}<th>Tipo</th><th>Publicado</th><th>Detectado</th></tr></thead><tbody>${lista.map(c => `<tr data-cambio="${c.id}" class="${c.leido ? "" : "c-nuevo"}"><td><button class="abrir">${enc(c.titulo)}</button></td>${n ? "" : `<td>${enc(norma(c.norma)?.referencia || c.norma)}</td>`}<td>${enc(c.tipo)}</td><td>${dia(c.fecha)}</td><td>${c.previo ? "Anterior a tu vigilancia" : hora(c.visto)}</td></tr>`).join("")}</tbody></table>`
+   : `<p>${n && !n.fuente ? "Solo enlace: esta fuente no permite la consulta automática, así que no se vigila." : n && !n.vigilar ? "No vigilas esta norma, así que no hay novedades que mostrar." : n && n.situacion === "Pendiente de consultar" ? "Pulsa Consultar ahora para ver sus novedades." : E.consulta ? "No se han detectado cambios ni publicaciones recientes." : "Marca las normas que te afectan y pulsa Consultar ahora. Verás lo publicado desde el año pasado y, a partir de entonces, lo que cambie."}</p>`
+   + (n?.fuente && !n.vigilar ? '<p><button data-a="vigilar-consultar" class="boton">Vigilar y consultar</button></p>' : "")
    + (!n && !E.contexto.length && !E.normas.some(x => x.vigilar) ? '<p>¿No sabes por dónde empezar? <button data-a="contexto" class="boton">Filtrar según mi organización</button></p>' : ""));
   $("#abajo").scrollTop = alto;
 }
@@ -131,8 +133,14 @@ function pintarRequisitos() {
   caja.innerHTML = `<div class="titulo"><b>${enc(n.nombre)}</b>${R.lista.length ? `<span>${hechos} de ${R.lista.length} evaluados, ${revisar} por revisar</span>
     <input id="req-buscar" type="search" placeholder="Buscar en el texto" aria-label="Buscar requisito" value="${enc(reqFiltro)}">
     <select id="req-ver" aria-label="Mostrar requisitos"><option value="">Todos</option><option value="revisar">Por revisar</option>${Object.entries(GRADOS).map(([k, t]) => `<option value="=${k}">${enc(t)}</option>`).join("")}</select>
-    <button data-a="exportar-requisitos">Exportar CSV</button>` : ""}</div>${R.aviso ? `<p class="ojo">${enc(R.aviso)}</p>` : ""}<div id="req-lista"></div>`;
+    <button data-a="exportar-requisitos">Exportar CSV</button>` : ""}</div>${R.aviso ? `<p class="ojo">${enc(R.aviso)}</p>` : ""}${ofertaRequisitos(n)}<div id="req-lista"></div>`;
   if (R.lista.length) { $("#req-ver").value = reqVer; pintarListaRequisitos(); }
+}
+function ofertaRequisitos(n) {
+  if (n.fuente === "BOE" && !R.lista.length) return '<p><button data-a="bajar-requisitos" class="boton">Descargar requisitos del BOE</button></p>';
+  const b = BIBLIOTECA.find(x => x[0] === CONTROLES[n.id]); if (!b) return n.marco || n.fuente === "BOE" ? "" : '<p><button data-a="biblioteca" class="boton">Buscar en la biblioteca</button></p>';
+  return norma("M-" + b[0]) ? `<p><button data-a="ver-controles" class="boton">Ver los controles descargados: ${enc(b[1])}</button></p>`
+    : `<p><button data-a="bajar-controles" class="boton">Descargar ${b[5]} controles de la biblioteca</button> ${enc(b[1])}, en ${enc((IDIOMAS[b[4]] || b[4]).toLowerCase())}. Texto no oficial. Derechos: ${enc(b[6] || "sin indicar")}</p>`;
 }
 function pintarListaRequisitos() {
   const q = llano(reqFiltro), v = R.lista.filter(r => (!reqVer || (reqVer === "revisar" ? r.revisar : r.valor === reqVer.slice(1))) && llano(r.titulo + " " + r.texto + " " + r.nota).includes(q));
@@ -163,7 +171,7 @@ function propiedades() {
 }
 function verCambio(id) {
   const c = E.cambios.find(x => x.id === id); if (!c) return;
-  dialogo(c.titulo, datos([["Norma", enc(norma(c.norma)?.nombre || c.norma)], ["Tipo", enc(c.tipo)], ["Publicado", dia(c.fecha)], ["Detectado", hora(c.visto)], ["Detalle", enc(c.detalle)], ["Publicación", enlace(c.url, "Abrir publicación")]])
+  dialogo(c.titulo, datos([["Norma", enc(norma(c.norma)?.nombre || c.norma)], ["Tipo", enc(c.tipo)], ["Publicado", dia(c.fecha)], ["Detectado", c.previo ? "Ya estaba publicado cuando empezaste a vigilar" : hora(c.visto)], ["Detalle", enc(c.detalle)], ["Publicación", enlace(c.url, "Abrir publicación")]])
     + (c.peso === 1 ? '<p class="ojo">Coincidencia orientativa: comprueba si afecta a la norma.</p>' : "") + diferencias(c.diferencias), `<button data-a="no-leido" data-v="${c.id}">Marcar como no leído</button>`);
   if (!c.leido) hacer(async () => { await api("leer", {ids: [id], leido: true}); await refrescar(); });
 }
@@ -188,9 +196,9 @@ function verPaises() {
 function verBiblioteca() {
   bibPais = E.paises.length ? "*" : ""; bibFiltro = "";
   const conMarcos = PAISES.filter(p => BIBLIOTECA.some(b => b[3] === p[0]));
-  dialogo("Biblioteca de marcos", `<p>Marcos de controles del proyecto abierto CISO Assistant. Cada uno se descarga de su repositorio en GitHub solo cuando lo pides; después se vigila si publican otra versión y puedes evaluarlo en Requisitos.</p>
+  dialogo("Biblioteca de marcos", `<p>Marcos de controles del proyecto abierto CISO Assistant. Marca los que quieras y descárgalos juntos desde su repositorio en GitHub. Después se vigila si publican otra versión y puedes evaluarlos en Requisitos.</p>
     <div class="herramientas"><input id="bib-buscar" type="search" placeholder="Buscar por nombre o autor" aria-label="Buscar marco"><select id="bib-pais" aria-label="País"><option value="">Todos los países</option>${E.paises.length ? '<option value="*">Países del filtro</option>' : ""}${conMarcos.map(([k]) => `<option value="${k}">${enc(NOMBRE_PAIS[k])}</option>`).join("")}</select><span id="bib-cuenta"></span></div>
-    <div id="bib-lista" tabindex="0"></div><p></p><p class="ojo">No son textos oficiales. El proyecto usa la licencia AGPL v3 y cada marco conserva los derechos de su autor: comprueba que puedes usarlo, sobre todo los de ISO, CIS o PCI.</p>`, "", "ancho");
+    <div id="bib-lista" tabindex="0"></div><p></p><p class="ojo">No son textos oficiales. El proyecto usa la licencia AGPL v3 y cada marco conserva los derechos de su autor: comprueba que puedes usarlo, sobre todo los de ISO, CIS o PCI.</p>`, '<span id="bib-estado" role="status"></span><button data-a="soltar-marcos" id="bib-soltar">Quitar selección</button><button data-a="bajar-elegidos" id="bib-bajar" class="principal"></button>', "ancho");
   $("#bib-pais").value = bibPais; pintarBiblioteca();
 }
 function pintarBiblioteca() {
@@ -198,9 +206,31 @@ function pintarBiblioteca() {
   const q = llano(bibFiltro), alto = caja.scrollTop, mios = new Map(E.normas.filter(n => n.marco).map(n => [n.marco.archivo, n]));
   const v = BIBLIOTECA.filter(b => (!bibPais || (bibPais === "*" ? E.paises.includes(b[3]) : b[3] === bibPais)) && llano([b[0], b[1], b[2], NOMBRE_PAIS[b[3]]].join(" ")).includes(q));
   $("#bib-cuenta").textContent = v.length + (v.length === 1 ? " marco" : " marcos");
-  caja.innerHTML = v.length ? `<table><thead><tr><th></th><th>Marco</th><th>Autor</th><th>País</th><th>Idioma</th><th>Controles</th><th>Derechos</th></tr></thead><tbody>${v.map(b => { const n = mios.get(b[0]);
-    return `<tr class="${n ? "c-vigilada" : ""}"><td>${bajando === b[0] ? "Descargando…" : n && !n.marco.nueva ? "Descargado" : `<button class="boton" data-a="bajar-marco" data-v="${enc(b[0])}" ${bajando ? "disabled" : ""}>${n ? "Actualizar" : "Descargar"}</button>`}</td><td>${enc(b[1])}</td><td class="autor" title="${enc(b[2])}">${enc(b[2])}</td><td>${enc(NOMBRE_PAIS[b[3]])}</td><td>${enc(IDIOMAS[b[4]] || b[4])}</td><td class="num">${b[5]}</td><td class="derechos" title="${enc(b[6])}">${enc(b[6] || "Sin indicar")}</td></tr>`; }).join("")}</tbody></table>` : "<p>Ningún marco coincide.</p>";
+  const listo = b => { const n = mios.get(b[0]); return n && !n.marco.nueva; }, libres = v.filter(b => !listo(b)), marcados = libres.filter(b => elegidos.has(b[0])).length;
+  const suma = BIBLIOTECA.filter(b => elegidos.has(b[0])).reduce((t, b) => t + b[5], 0);
+  $("#bib-bajar").textContent = lote ? "Detener" : elegidos.size ? `Descargar seleccionados (${elegidos.size})` : "Descargar seleccionados";
+  $("#bib-bajar").disabled = lote ? lote.parar : !elegidos.size || !!bajando; $("#bib-soltar").disabled = !!lote || !elegidos.size;
+  $("#bib-estado").textContent = lote ? `Descargando ${lote.hechos + 1} de ${lote.total}…` : elegidos.size ? suma.toLocaleString("es-ES") + " controles" : "";
+  caja.innerHTML = v.length ? `<table><thead><tr><th><input type="checkbox" id="bib-todos" aria-label="Seleccionar todos los que se ven" title="Seleccionar todos los que se ven" ${libres.length && marcados === libres.length ? "checked" : ""} ${lote || !libres.length ? "disabled" : ""}></th><th>Marco</th><th>Autor</th><th>País</th><th>Idioma</th><th>Controles</th><th>Derechos</th></tr></thead><tbody>${v.map(b => { const n = mios.get(b[0]);
+    return `<tr class="${n ? "c-vigilada" : ""}"><td><input type="checkbox" data-marco="${enc(b[0])}" aria-label="Seleccionar ${enc(b[1])}" ${listo(b) || elegidos.has(b[0]) ? "checked" : ""} ${listo(b) || lote ? "disabled" : ""}></td><td>${enc(b[1])}${bajando === b[0] ? " <small>Descargando…</small>" : fallidos.has(b[0]) ? ` <small class="mal">${enc(fallidos.get(b[0]))}</small>` : listo(b) ? " <small>Descargado</small>" : n ? ' <small class="ojo">Hay otra versión</small>' : ""}</td><td class="autor" title="${enc(b[2])}">${enc(b[2])}</td><td>${enc(NOMBRE_PAIS[b[3]])}</td><td>${enc(IDIOMAS[b[4]] || b[4])}</td><td class="num">${b[5]}</td><td class="derechos" title="${enc(b[6])}">${enc(b[6] || "Sin indicar")}</td></tr>`; }).join("")}</tbody></table>` : "<p>Ningún marco coincide.</p>";
   caja.scrollTop = alto;
+  if ($("#bib-todos")) $("#bib-todos").indeterminate = marcados > 0 && marcados < libres.length;
+}
+// Descarga uno a uno para no cargar el servidor. Un fallo no detiene a los demás y queda seleccionado para reintentarlo.
+async function bajarElegidos() {
+  if (lote) { lote.parar = true; return pintarBiblioteca(); }
+  if (bajando || !elegidos.size) return;
+  const cola = BIBLIOTECA.map(b => b[0]).filter(a => elegidos.has(a)); let bien = 0;
+  lote = {total: cola.length, hechos: 0, parar: false}; fallidos.clear();
+  for (const a of cola) {
+    if (lote.parar || cerrado) break;
+    try { await traerMarco(a); elegidos.delete(a); bien++; } catch (e) { fallidos.set(a, e.message); }
+    lote.hechos++;
+  }
+  const quedan = cola.length - bien - fallidos.size; lote = null; if (cerrado) return;
+  pintarBiblioteca();
+  const texto = `Marcos descargados: ${bien}.${fallidos.size ? ` Con error: ${fallidos.size}; siguen seleccionados.` : ""}${quedan ? ` Sin descargar: ${quedan}.` : ""}`;
+  if ($("#bib-estado")) $("#bib-estado").textContent = texto; if (!$("#dialogo").open) avisar(texto);
 }
 async function traerMarco(archivo) {
   if (bajando) return null;
@@ -275,8 +305,12 @@ const ACCIONES = {
   "quitar-filtros": async () => { $("#mostrar").value = $("#buscar").value = ""; if (E.paises.length) { await api("paises", {paises: []}); await refrescar(); } pintarArbol(); },
   "vigilar-probables": () => vigilar(E.normas.filter(n => n.nivel === 3 && dePais(n.codigoPais)).map(n => n.id), true),
   paises: verPaises,
+  "vigilar-consultar": async () => { await vigilar([sel], true); await ACCIONES.consultar(); },
+  "bajar-requisitos": async () => { const id = sel; avisar("Descargando del BOE…"); await api("descargar-requisitos", {id}); if (sel === id) await cargarRequisitos(); avisar("Requisitos descargados."); },
+  "bajar-controles": async () => { const id = sel, a = CONTROLES[id]; avisar("Descargando de la biblioteca…"); const m = await traerMarco(a); if (!m) return; if (sel === id) elegir("M-" + a); avisar("Descargado y vigilado: " + m.lista.length + " controles."); },
+  "ver-controles": () => { const id = "M-" + CONTROLES[sel]; $("#buscar").value = $("#mostrar").value = ""; elegir(id); },
   "aplicar-paises": async () => { const paises = [...document.querySelectorAll(".paises input:checked")].map(c => c.value); await api("paises", {paises}); $("#dialogo").close(); orden = ""; await refrescar(); $("#arriba").scrollTop = 0; },
-  biblioteca: verBiblioteca, "bajar-marco": v => traerMarco(v),
+  biblioteca: verBiblioteca, "bajar-elegidos": bajarElegidos, "soltar-marcos": () => { elegidos.clear(); fallidos.clear(); pintarBiblioteca(); },
   "actualizar-marco": async () => { const id = sel, m = await traerMarco(norma(id).marco.archivo); if (!m) return; if (panel === "requisitos" && sel === id) await cargarRequisitos(); avisar("Marco actualizado: " + m.lista.length + " controles. Por revisar: " + norma(id).revisar + "."); },
   "quitar-marco": () => dialogo("Quitar marco", `<p>Se quitará <b>${enc(norma(sel).nombre)}</b> con su texto, su nota y sus avisos.</p><p>Las evaluaciones se conservan: reaparecerán si vuelves a descargarlo.</p>`, '<button data-a="confirmar-quitar" class="principal">Quitar</button>'),
   "confirmar-quitar": async () => { await api("quitar-marco", {id: sel}); $("#dialogo").close(); elegir(null); await refrescar(); },
@@ -373,6 +407,8 @@ $("#abajo").addEventListener("input", e => {
 });
 $("#dialogo").addEventListener("input", e => {
   if (e.target.id === "bib-buscar") { bibFiltro = e.target.value; pintarBiblioteca(); } else if (e.target.id === "bib-pais") { bibPais = e.target.value; pintarBiblioteca(); }
+  else if (e.target.id === "bib-todos") { const si = e.target.checked; document.querySelectorAll("[data-marco]:not(:disabled)").forEach(c => si ? elegidos.add(c.dataset.marco) : elegidos.delete(c.dataset.marco)); pintarBiblioteca(); }
+  else if (e.target.dataset.marco) { const a = e.target.dataset.marco; if (e.target.checked) elegidos.add(a); else elegidos.delete(a); pintarBiblioteca(); [...document.querySelectorAll("[data-marco]")].find(c => c.dataset.marco === a)?.focus(); }
   // El Derecho de la Unión alcanza a sus Estados: al marcar uno se propone también.
   else if (e.target.checked && e.target.closest(".paises") && PAISES.find(p => p[0] === e.target.value)[2] === "Unión Europea") $('.paises input[value="UE"]').checked = true;
 });
@@ -383,4 +419,8 @@ const repartir = y => { const m = $("main").getBoundingClientRect(); $("#abajo")
 $("#divisor").addEventListener("pointerdown", e => { e.target.setPointerCapture(e.pointerId); e.preventDefault(); });
 $("#divisor").addEventListener("pointermove", e => { if (e.target.hasPointerCapture(e.pointerId)) repartir(e.clientY); });
 $("#divisor").addEventListener("keydown", e => { if (["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); repartir($("#abajo").getBoundingClientRect().top + (e.key === "ArrowUp" ? -24 : 24)); } });
-hacer(async () => { await refrescar(); pintarPanel(); $("#arriba").focus(); });
+hacer(async () => {
+  await refrescar(); pintarPanel(); $("#arriba").focus();
+  // Una consulta al día al abrir, si hay normas vigiladas.
+  if (!E.ocupado && E.normas.some(n => n.vigilar) && (!E.consulta || new Date(E.consulta.inicio).toDateString() !== new Date().toDateString())) await ACCIONES.consultar();
+});
