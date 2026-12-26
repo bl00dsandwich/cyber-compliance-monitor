@@ -12,6 +12,10 @@ Avisa de los cambios en las normas que elijas. Sin instalación, sin cuenta y si
 >
 > Un abrazo, y gracias por estar ahí.
 
+![Árbol de normas y, debajo, las publicaciones que les afectan](capturas/cambios.jpg)
+
+*Las capturas muestran publicaciones reales del BOE. Las evaluaciones, las notas y el aviso sin leer son de ejemplo.*
+
 ## Uso
 
 1. Extrae todo el ZIP y abre `Iniciar.cmd`. Necesita Python 3.10 o posterior, sin paquetes adicionales.
@@ -62,6 +66,8 @@ Es orientativo y puede no incluir normas que te afecten. Para ver el catálogo c
 
 Solo se vigilan en su fuente oficial las leyes de España y de la Unión Europea. De los demás países hay guías y marcos en la biblioteca, no toda su legislación. No incluye sentencias.
 
+![Selección de países](capturas/paises.jpg)
+
 ## Biblioteca de marcos (opcional)
 
 El botón **Biblioteca** ofrece 259 marcos de controles de 33 países o ámbitos: NIST, ISO 27001, DORA, NIS 2, CIS, ANSSI, BSI y otros. Proceden del proyecto abierto [CISO Assistant](https://github.com/intuitem/ciso-assistant-community), de intuitem. LexMon solo incluye el índice: marca los que quieras, o todos los que se ven con la casilla de la cabecera, y pulsa **Descargar seleccionados**.
@@ -71,6 +77,8 @@ El botón **Biblioteca** ofrece 259 marcos de controles de 33 países o ámbitos
 - **Norma > Quitar marco** lo elimina y conserva tus evaluaciones.
 - No son textos oficiales. El proyecto usa la licencia AGPL v3 y cada marco conserva los derechos de su autor: comprueba que puedes usarlo, sobre todo los de ISO, CIS o PCI.
 - El índice no se actualiza solo: los marcos que el proyecto añada llegarán con una nueva edición de LexMon.
+
+![Biblioteca con varios marcos seleccionados](capturas/biblioteca.jpg)
 
 ## Requisitos (opcional)
 
@@ -83,6 +91,8 @@ Selecciona una norma y pulsa **Requisitos** para ver qué exige y anotar cómo l
 - **Resto:** sin requisitos.
 
 No todos los artículos contienen obligaciones, ni cada uno equivale a una sola. La escala es una adaptación de ISO/IEC 33020 y no implica conformidad con ella. El programa no calcula un porcentaje de cumplimiento.
+
+![Medidas del ENS con su grado de implantación y sus evidencias](capturas/requisitos.jpg)
 
 ## Línea de comandos
 
