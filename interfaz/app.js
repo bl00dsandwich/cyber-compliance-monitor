@@ -421,6 +421,7 @@ $("#divisor").addEventListener("pointermove", e => { if (e.target.hasPointerCapt
 $("#divisor").addEventListener("keydown", e => { if (["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); repartir($("#abajo").getBoundingClientRect().top + (e.key === "ArrowUp" ? -24 : 24)); } });
 hacer(async () => {
   await refrescar(); pintarPanel(); $("#arriba").focus();
-  // Una consulta al día al abrir, si hay normas vigiladas.
-  if (!E.ocupado && E.normas.some(n => n.vigilar) && (!E.consulta || new Date(E.consulta.inicio).toDateString() !== new Date().toDateString())) await ACCIONES.consultar();
+  // Al abrir se consulta si hay normas vigiladas sin datos o con error, o si hoy aún no se ha consultado.
+  const vigiladas = E.normas.filter(n => n.vigilar);
+  if (!E.ocupado && vigiladas.length && (vigiladas.some(n => !n.comprobada || n.errores.length) || !E.consulta || E.consulta.error || new Date(E.consulta.inicio).toDateString() !== new Date().toDateString())) await ACCIONES.consultar();
 });

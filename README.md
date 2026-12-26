@@ -23,7 +23,7 @@ Avisa de los cambios en las normas que elijas. Sin instalación, sin cuenta y si
    Si no sabes por dónde empezar, usa **Filtro > Según mi organización**.
 3. Pulsa **Consultar ahora**.
 
-La primera consulta muestra lo publicado desde enero del año pasado (o las últimas noticias de cada organismo), marcado como **Anterior a tu vigilancia**. Las siguientes avisan de lo que cambie. Si hay normas vigiladas, LexMon consulta también al abrirse, una vez al día. Para cerrar, usa **Archivo > Salir**.
+La primera consulta muestra lo publicado desde enero del año pasado (o las últimas noticias de cada organismo), marcado como **Anterior a tu vigilancia**. Las siguientes avisan de lo que cambie. Al abrirse, LexMon consulta solo si hoy aún no lo ha hecho o si hay normas vigiladas sin datos o con error. Para cerrar, usa **Archivo > Salir**.
 
 La ventana funciona como un explorador de procesos:
 
